@@ -1,17 +1,35 @@
 # StyleAI
 
-AI-powered fashion assistant that analyzes user wardrobes and generates daily outfit recommendations based on weather, calendar, and style preferences.
+AI-powered fashion shopping assistant that aggregates product data from retailers and provides intelligent outfit recommendations with natural language search.
 
 ## Overview
 
-StyleAI reduces decision fatigue by suggesting complete outfits from a user's existing wardrobe. The system processes user preferences through an onboarding flow, stores wardrobe data, and provides personalized recommendations via a chat interface.
+StyleAI eliminates the friction of online fashion shopping by aggregating product data (price, size, color, availability, sales, delivery time) from multiple retailers and providing intelligent recommendations through natural language queries.
 
-Core functionality:
+**Core concept:**
+- Aggregate real-time product data from fashion retailers (price, size, color, material, sale status, delivery time)
+- Enable natural language search: *"black t-shirt under €30 with delivery in 3 days"*
+- Provide occasion-based recommendations: *"beach wedding in summer"*, *"mountain wedding"*, *"spring casual"*
+- Suggest complete outfit combinations based on user's existing wardrobe: *"I have black cargo pants, find me a hoodie and t-shirt in my style and budget"*
+- Show "Top 3 recommendations" with explanations of why each item fits the user's needs
+
+**Current implementation:**
+The application currently focuses on user profile management, style preference onboarding, and the chat interface foundation. Product aggregation and retailer integration are planned for future phases.
+
+**Implemented features:**
 - User authentication and profile management
 - Multi-step onboarding for style preferences (gender, age, style goals, color palettes, budget)
-- AI chat interface for outfit suggestions and fashion advice
+- AI chat interface foundation for natural language fashion queries
 - Cookie consent management with persistent user preferences
 - Dark mode support
+
+**Planned features:**
+- Retailer product data aggregation (price, size, color, material, availability, sales)
+- Smart filtering (size, color, price range, material, sale status, delivery time)
+- Natural language search with AI interpretation
+- Occasion-based outfit recommendations (weddings, seasons, events)
+- Combination suggestions based on existing wardrobe items
+- "Top 3" intelligent recommendations with reasoning
 
 ## Requirements
 
@@ -165,12 +183,4 @@ The middleware (`middleware.ts`) runs on every request to:
 - Zod schemas for runtime validation
 - Type guards for onboarding data completeness
 - Supabase types generated from database schema
-
-## License
-
-[License information not provided]
-
-## Contributing
-
-[Contribution guidelines not provided]
 
