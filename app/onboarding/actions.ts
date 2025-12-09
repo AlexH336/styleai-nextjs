@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from "@/utils/supabase/server";
+import { redirect } from "next/navigation";
 import z from "zod";
 import { AGE_RANGE_VALUES, BUDGET_RANGE_VALUES, COLOR_PALETTES_VALUES, GENDER_VALUES, OnboardingData, STYLE_GOALS_VALUES, STYLE_VIBES_VALUES } from "@/components/onboarding/constants";
 
@@ -48,7 +49,8 @@ export async function onboardingUpdateData(
         console.error("Error updating onboarding data:", error);
         return { success: false, error: error.message };
     }
-    return { success: true };
+    
+    redirect('/chat');
 }
 
 export async function onboardingSkip() {
@@ -67,5 +69,6 @@ export async function onboardingSkip() {
         console.error("Error skipping onboarding:", error);
         return { success: false, error: error.message };
     }
-    return { success: true };
+    
+    redirect('/chat');
 }

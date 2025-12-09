@@ -12,7 +12,7 @@ export async function getCookieStatus() {
 
     const { error, data } = await supabase
         .from('users')
-        .select('cookie_status')
+        .select('cookies_status')
         .eq('id', user.id)
         .single();
 
@@ -21,7 +21,25 @@ export async function getCookieStatus() {
         return null;
     }
     
-    return data?.cookie_status;
+    return data?.cookies_status;
+}
+
+export async function getOnboardingStatus() {
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+        return null;
+    }
+    const { error, data } = await supabase
+        .from('users')
+        .select('onboarding_status')
+        .eq('id', user.id)
+        .single();
+    if (error) {
+        console.error("Error fetching user onboarding status:", error);
+        return null;
+    }
+    return data?.onboarding_status;
 }
 
 export async function acceptCookieConsent(){
@@ -33,11 +51,11 @@ export async function acceptCookieConsent(){
     const { error } = await supabase
     .from('users')
     .update({
-        cookie_status: 'accepted',
+        cookies_status: 'accepted',
     })
     .eq('id', user.id);
     if (error){
-        console.error("Error updating user cookie_status");
+        console.error("Error updating user cookies_status");
         return { success: false, error: error.message };
     }
     return { success: true };
@@ -53,11 +71,11 @@ export async function declineCookieConsent(){
     const { error } = await supabase
     .from('users')
     .update({
-        cookie_status: 'rejected',
+        cookies_status: 'rejected',
     })
     .eq('id', user.id);
     if (error){
-        console.error("Error updating user cookie_status");
+        console.error("Error updating user cookies_status");
         return { success: false, error: error.message };
     }
     return { success: true };

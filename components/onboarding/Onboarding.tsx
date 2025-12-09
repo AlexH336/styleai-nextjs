@@ -12,7 +12,6 @@ import { ColorPaletteStep } from "./ColorPaletteStep";
 import { BudgetStep } from "./BudgetStep";
 import { OnboardingStep } from "./constants";
 import { onboardingSkip, onboardingUpdateData } from "@/app/onboarding/actions";
-import { useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 
 // Type guard to check if onboarding data is complete
@@ -28,7 +27,6 @@ function isOnboardingComplete(data: PartialOnboardingData): data is OnboardingDa
 }
 
 export function Onboarding() {
-  const router = useRouter();
   const [currentStep, setCurrentStep] = useState<OnboardingStep>(0);
   const [showSkipWarning, setShowSkipWarning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,26 +66,22 @@ export function Onboarding() {
     setError(null); // Clear any previous errors
     console.log("Submitting onboarding data:", formData);
     
-    const result = await onboardingUpdateData(formData);
-    
-    if (result?.error) {
-      setError(result.error || "An error occurred");
-      console.error("[ERROR] Failed to save onboarding data:", result.error);
-    } else {
-      console.log("[INFO] Onboarding saved successfully!");
-      router.push("/chat");
+    try {
+      await onboardingUpdateData(formData);
+      // Server action will redirect to /chat
+    } catch (error) {
+      setError("An error occurred");
+      console.error("[ERROR] Failed to save onboarding data:", error);
     }
   };
 
-  const handleSkip = () => {
-    onboardingSkip().then((result) => {
-      if (result.success) {
-        console.log("[INFO] Onboarding skipped by user.");
-        router.push("/chat");  // Redirect to chat
-      } else {
-        console.error("[ERROR] Failed to skip onboarding:", result.error);
-      }
-    });
+  const handleSkip = async () => {
+    try {
+      await onboardingSkip();
+      // Server action will redirect to /chat
+    } catch (error) {
+      console.error("[ERROR] Failed to skip onboarding:", error);
+    }
   };
 
   const toggleArrayItem = <T,>(array: T[], item: T): T[] => {

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { acceptCookieConsent, declineCookieConsent } from '@/lib/actions'
 import { CookieToast } from './CookieToast'
 
+
 export interface CookieGateProps {
     cookie_status: 'accepted' | 'rejected' | null
 }
@@ -16,28 +17,47 @@ export function CookieGate({ cookie_status }: CookieGateProps) {
     const handleAccept = useCallback(async () => {
         const result = await acceptCookieConsent();
         if (result?.success) {
-            toast.dismiss(toastId!);
+            setToastId((currentId) => {
+                if (currentId) {
+                    toast.dismiss(currentId);
+                }
+                return null;
+            })
             router.refresh();
         } else if (result.error === "not_authenticated") {
-           toast.dismiss(toastId!);
+           setToastId((currentId) => {
+                if (currentId) {
+                    toast.dismiss(currentId);
+                }
+                return null;
+            });
             router.refresh();
         } else {
             toast.error(`Error: ${result?.error}`);
         }
-    }, [toastId, router]);
+    }, [router]);
     const handleDecline = useCallback(async () => {
         const result = await declineCookieConsent();
         if (result?.success) {
-            if (!toastId) return;
-            toast.dismiss(toastId!);
+            setToastId((currentId) => {
+                if (currentId) {
+                    toast.dismiss(currentId);
+                }
+                return null;
+            });
             router.refresh();
         } else if (result.error === "not_authenticated") {
-           toast.dismiss(toastId!);
+           setToastId((currentId) => {
+                if (currentId) {
+                    toast.dismiss(currentId);
+                }
+                return null;
+            });
             router.refresh();
         } else {
             toast.error(`Error: ${result?.error}`);
         }
-    }, [toastId, router]);
+    }, [router]);
     useEffect(() => {
         if (!toastId && cookie_status === null) {
             const id = toast.custom((t) => (
@@ -46,10 +66,21 @@ export function CookieGate({ cookie_status }: CookieGateProps) {
                     onAccept={handleAccept}
                     onDecline={handleDecline}
                 />
-            ));
+            ), {
+                duration: Infinity,
+            });
             setToastId(id);
         }
-    }, [cookie_status, toastId, handleAccept, handleDecline]);
+        return () => {
+            setToastId((currentId) => {
+                if (currentId) {
+                    toast.dismiss(currentId);
+                }
+                return null;
+            });
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cookie_status, handleAccept, handleDecline]);
     return null;
 }
 
