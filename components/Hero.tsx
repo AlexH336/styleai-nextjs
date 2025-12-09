@@ -44,7 +44,7 @@ export function Hero() {
   const router = useRouter();
 
   return (
-    <section id="home" className="pt-32 pb-20 px-6 lg:px-8 bg-linear-to-b from-transparent via-transparent to-white/20 dark:to-slate-900/20">
+    <section id="home" className="pt-32 pb-20 px-6 lg:px-8 bg-gradient-to-b from-transparent via-transparent to-white/20 dark:to-slate-900/20">
       <div className="max-w-7xl mx-auto">
         <div className="grid lg:grid-cols-2 gap-12 items-center">
           {/* Left Column - Text Content */}

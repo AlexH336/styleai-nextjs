@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import { acceptCookieConsent, declineCookieConsent } from '@/lib/actions'
 import { CookieToast } from './CookieToast'
 
-
 export interface CookieGateProps {
     cookie_status: 'accepted' | 'rejected' | null
 }

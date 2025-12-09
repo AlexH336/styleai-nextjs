@@ -191,4 +191,3 @@ The middleware (`middleware.ts`) runs on every request to:
 ## Contributing
 
 [Contribution guidelines not provided]
-

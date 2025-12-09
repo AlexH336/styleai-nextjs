@@ -91,7 +91,7 @@ export function Onboarding() {
   };
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-slate-50 via-cyan-50/30 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950 transition-all duration-700 flex items-center justify-center px-4 py-8 overflow-hidden relative">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-cyan-50/30 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950 transition-all duration-700 flex items-center justify-center px-4 py-8 overflow-hidden relative">
       {/* Animated Background */}
       <motion.div 
         className="absolute inset-0 overflow-hidden pointer-events-none"
