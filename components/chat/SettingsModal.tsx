@@ -2,16 +2,21 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Moon, Sun, Globe, Volume2, Bell, Shield, Trash2, Download, Settings as SettingsIcon, User, Lock, Database } from "lucide-react";
+import { X, Moon, Sun, Globe, Volume2, Bell, Shield, Trash2, Download, Settings as SettingsIcon, User, Lock, Database, UserCircle, Check, Upload, Save } from "lucide-react";
 import { useTheme } from "../ThemeProvider";
 import { createPortal } from "react-dom";
+import { CustomSelect } from "./CustomSelect";
+import { MultiSelect } from "./MultiSelect";
+import { COLOR_PALETTES, STYLE_GOALS, STYLE_VIBES, BUDGET_OPTIONS, AGE_OPTIONS } from "../onboarding/constants";
+import { updateUsername } from "@/lib/settings-actions";
+import { useProfile } from "@/contexts/userContext";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-type SettingsTab = "general" | "personalization" | "privacy" | "data";
+type SettingsTab = "general" | "account" | "personalization" | "privacy" | "data";
 
 export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const { theme, toggleTheme } = useTheme();
@@ -23,6 +28,28 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [notifications, setNotifications] = useState(true);
   const [dataCollection, setDataCollection] = useState(true);
+  
+  // Personalization state
+  const [displayName, setDisplayName] = useState("");
+  const [nameChanged, setNameChanged] = useState(false);
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [gender, setGender] = useState("");
+  const [ageRange, setAgeRange] = useState("");
+  const [styleGoals, setStyleGoals] = useState<string[]>([]);
+  const [styleVibes, setStyleVibes] = useState<string[]>([]);
+  const [colorPalettes, setColorPalettes] = useState<string[]>([]);
+  const [budgetRange, setBudgetRange] = useState("");
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+
+  const profile = useProfile();
+
+  const handleSave = async () => {
+    try{
+      await updateUsername(displayName);
+    } catch (error) {
+      return { success: false, error: "Error updating username" };
+    }
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -32,6 +59,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   const tabs = [
     { id: "general" as SettingsTab, label: "General", icon: SettingsIcon },
+    { id: "account" as SettingsTab, label: "Account", icon: UserCircle },
     { id: "personalization" as SettingsTab, label: "Personalization", icon: User },
     { id: "privacy" as SettingsTab, label: "Privacy & Security", icon: Lock },
     { id: "data" as SettingsTab, label: "Data & Storage", icon: Database },
@@ -132,7 +160,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                           onClick={toggleTheme}
                           className={`relative w-12 h-7 rounded-full transition-colors ${
                             mounted && theme === "dark"
-                              ? "bg-linear-to-r from-cyan-500 to-blue-500"
+                              ? "bg-gradient-to-r from-cyan-500 to-blue-500"
                               : "bg-gray-300"
                           }`}
                         >
@@ -192,7 +220,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setVoiceEnabled(!voiceEnabled)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               voiceEnabled
-                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
+                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >
@@ -224,7 +252,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setNotifications(!notifications)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               notifications
-                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
+                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >
@@ -240,9 +268,269 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   </>
                 )}
 
+                {/* Account Tab */}
+                {activeTab === "account" && (
+                  <>
+                    {/* Display Name */}
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Display Name</h4>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={displayName}
+                          onChange={(e) => {
+                            setDisplayName(e.target.value);
+                            setNameChanged(true);
+                          }}
+                          placeholder={profile.full_name || "Your Name"}
+                          disabled={isSavingName}
+                          className="w-full px-4 py-3 pr-12 bg-gray-50 dark:bg-slate-800/50 border border-gray-200 dark:border-slate-700 rounded-xl text-gray-900 dark:text-white placeholder:text-gray-400 focus:ring-2 focus:ring-cyan-500 focus:border-transparent outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        />
+                        <AnimatePresence>
+                          {nameChanged && !isSavingName && (
+                            <motion.button
+                              initial={{ opacity: 0, scale: 0.8 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.8 }}
+                              transition={{ duration: 0.15 }}
+                              onClick={handleSave}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 transition-colors"
+                              aria-label="Save name"
+                            >
+                              <Save className="w-5 h-5" />
+                            </motion.button>
+                          )}
+                          {isSavingName && (
+                            <motion.div
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              exit={{ opacity: 0 }}
+                              className="absolute right-3 top-1/2 -translate-y-1/2"
+                            >
+                              <div className="w-5 h-5 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        This is how you&apos;ll appear to others
+                      </p>
+                    </div>
+
+                    {/* Email */}
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Email Address</h4>
+                      <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-xl">
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white">
+                              {/* Email will be displayed here */}
+                              your.email@example.com
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                              Used for login and notifications
+                            </p>
+                          </div>
+                          <button className="px-4 py-2 text-sm font-medium text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 transition-colors">
+                            Change
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Password */}
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Password</h4>
+                      <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-xl">
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white">
+                              ••••••••••••
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                              Last changed 30 days ago
+                            </p>
+                          </div>
+                          <button className="px-4 py-2 text-sm font-medium text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 transition-colors">
+                            Change
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 {/* Personalization Tab */}
                 {activeTab === "personalization" && (
                   <>
+                    {/* Avatar */}
+                    <div className="space-y-3">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Profile Picture</h4>
+                      <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-xl">
+                        <div className="flex items-center gap-4">
+                          <div className="relative group">
+                            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white text-2xl font-semibold overflow-hidden">
+                              {/* Avatar preview will go here */}
+                              <span>AH</span>
+                            </div>
+                            <div className="absolute inset-0 bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                              <Upload className="w-6 h-6 text-white" />
+                            </div>
+                          </div>
+                          <div className="flex-1">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white mb-1">
+                              Change your avatar
+                            </p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                              JPG, PNG or WEBP. Max 3MB.
+                            </p>
+                            <input
+                              type="file"
+                              id="avatar-upload"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                // Your upload handler will go here
+                                console.log("File selected:", e.target.files?.[0]);
+                              }}
+                            />
+                            <label
+                              htmlFor="avatar-upload"
+                              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-cyan-500 to-blue-500 rounded-lg hover:from-cyan-600 hover:to-blue-600 transition-all cursor-pointer"
+                            >
+                              <Upload className="w-4 h-4" />
+                              Upload Image
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Style Preferences */}
+                    <div className="space-y-4">
+                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Style Preferences</h4>
+                      
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.1 }}
+                        className="space-y-4"
+                      >
+                        {/* Gender */}
+                        <CustomSelect
+                          label="Gender"
+                          value={gender}
+                          onChange={setGender}
+                          options={[
+                            { value: "men", label: "Men", description: "Men's fashion and style" },
+                            { value: "women", label: "Women", description: "Women's fashion and style" },
+                            { value: "all", label: "All", description: "Unisex and all styles" },
+                          ]}
+                          placeholder="Select your gender preference"
+                          disabled={isSavingPreferences}
+                        />
+
+                        {/* Age Range */}
+                        <CustomSelect
+                          label="Age Range"
+                          value={ageRange}
+                          onChange={setAgeRange}
+                          options={AGE_OPTIONS.map(opt => ({
+                            value: opt.value,
+                            label: opt.label,
+                            description: `Styles for ${opt.label} age group`,
+                          }))}
+                          placeholder="Select your age range"
+                          disabled={isSavingPreferences}
+                        />
+
+                        {/* Style Goals */}
+                        <MultiSelect
+                          label="Style Goals"
+                          values={styleGoals}
+                          onChange={setStyleGoals}
+                          options={STYLE_GOALS.map(goal => ({
+                            value: goal.value,
+                            label: goal.label,
+                            description: `Focus on ${goal.label.toLowerCase()}`,
+                          }))}
+                          placeholder="What are your style goals?"
+                          disabled={isSavingPreferences}
+                          maxSelections={4}
+                        />
+
+                        {/* Style Vibes */}
+                        <MultiSelect
+                          label="Style Vibes"
+                          values={styleVibes}
+                          onChange={setStyleVibes}
+                          options={STYLE_VIBES.map(vibe => ({
+                            value: vibe.value,
+                            label: vibe.label,
+                            description: `${vibe.label} aesthetic`,
+                          }))}
+                          placeholder="Select your preferred style vibes"
+                          disabled={isSavingPreferences}
+                        />
+
+                        {/* Color Palettes */}
+                        <MultiSelect
+                          label="Color Palettes"
+                          values={colorPalettes}
+                          onChange={setColorPalettes}
+                          options={COLOR_PALETTES.map(palette => ({
+                            value: palette.name,
+                            label: palette.name,
+                            description: palette.keywords,
+                          }))}
+                          placeholder="Choose your favorite color palettes"
+                          disabled={isSavingPreferences}
+                        />
+
+                        {/* Budget Range */}
+                        <CustomSelect
+                          label="Budget Range"
+                          value={budgetRange}
+                          onChange={setBudgetRange}
+                          options={BUDGET_OPTIONS.map(opt => ({
+                            value: opt.value,
+                            label: opt.label,
+                            description: opt.desc,
+                          }))}
+                          placeholder="Select your budget range"
+                          disabled={isSavingPreferences}
+                        />
+
+                        {/* Save Button */}
+                        <motion.button
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => {
+                            // Your save preferences handler will go here
+                            setIsSavingPreferences(true);
+                            // Simulate save
+                            setTimeout(() => {
+                              setIsSavingPreferences(false);
+                            }, 1500);
+                          }}
+                          disabled={isSavingPreferences}
+                          className="w-full px-4 py-3 text-sm font-medium text-white bg-gradient-to-r from-cyan-500 to-blue-500 rounded-lg hover:from-cyan-600 hover:to-blue-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                        >
+                          {isSavingPreferences ? (
+                            <>
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              Saving...
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-4 h-4" />
+                              Save Preferences
+                            </>
+                          )}
+                        </motion.button>
+                      </motion.div>
+                    </div>
+
                     {/* Accent Color */}
                     <div className="space-y-3">
                       <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Accent Color</h4>
@@ -255,36 +543,8 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             </p>
                           </div>
                           <div className="flex gap-2">
-                            <div className="w-10 h-10 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 shadow-lg border-2 border-white dark:border-slate-700" />
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 shadow-lg border-2 border-white dark:border-slate-700" />
                           </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Profile Settings */}
-                    <div className="space-y-3">
-                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Profile</h4>
-                      <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-xl space-y-3">
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                            Display Name
-                          </label>
-                          <input
-                            type="text"
-                            defaultValue="Alex Hantak"
-                            className="w-full px-3 py-2 bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-600 rounded-lg text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-cyan-500 outline-none"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                            Email
-                          </label>
-                          <input
-                            type="email"
-                            defaultValue="alexhantak825@gmail.com"
-                            disabled
-                            className="w-full px-3 py-2 bg-gray-100 dark:bg-slate-800 border border-gray-300 dark:border-slate-600 rounded-lg text-sm text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                          />
                         </div>
                       </div>
                     </div>
@@ -312,7 +572,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setDataCollection(!dataCollection)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               dataCollection
-                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
+                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >

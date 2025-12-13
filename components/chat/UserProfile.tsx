@@ -139,7 +139,7 @@ export default function UserProfile({ isCollapsed, user }: UserProfileProps) {
       </AnimatePresence>
 
       {/* Settings Modal */}
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)}/>
     </div>
   );
 }

@@ -135,7 +135,7 @@ export default function Sidebar({
       </div>
 
       {/* User Profile */}
-      <UserProfile isCollapsed={isCollapsed} user={user} />
+      <UserProfile isCollapsed={isCollapsed} user={user}/>
     </motion.div>
   );
 }
