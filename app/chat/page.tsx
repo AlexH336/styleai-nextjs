@@ -29,9 +29,6 @@ export default async function Page({ children }: { children: React.ReactNode }) 
     <ProfileProvider profile={profileData}>
   <>
     <ChatPage user={data.user} />
-    <Toaster
-    duration={Infinity}
-    />
     <OnboardingGate onboarding_status={onboardingStatus} />
     {children}
   </>

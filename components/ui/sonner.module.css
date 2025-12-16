@@ -1,0 +1,149 @@
+/* 
+ * Sonner Glassmorphism Toast Styles
+ * SUCCESS TOAST IS THE CANONICAL REFERENCE
+ * Layout is owned by Sonner — glass is visual only
+ */
+
+/* CANONICAL GLASS CONTAINER — VISUAL ONLY */
+:global([data-sonner-toast]) {
+  /* Shared glass variables */
+  --toast-bg: rgba(255, 255, 255, 0.65);
+  --toast-border: rgba(255, 255, 255, 0.4);
+  --toast-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.1),
+    0 2px 8px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
+  /* GLASS PHYSICS (SAFE) */
+  background: var(--toast-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid var(--toast-border);
+  box-shadow: var(--toast-shadow);
+  border-radius: 0.75rem;
+
+  /* REQUIRED FOR PSEUDO ELEMENT */
+  position: relative;
+
+  /* DO NOT TOUCH LAYOUT / TRANSFORMS */
+}
+
+/* Dark mode base */
+:global(.dark [data-sonner-toast]) {
+  --toast-bg: rgba(20, 20, 25, 0.6);
+  --toast-border: rgba(255, 255, 255, 0.1);
+  --toast-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.4),
+    0 2px 8px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* COLOR VARIANTS — SAME GLASS, DIFFERENT TINT */
+
+/* Success (reference) */
+:global([data-sonner-toast][data-type="success"]) {
+  --toast-bg: rgba(16, 185, 129, 0.15);
+  --toast-border: rgba(16, 185, 129, 0.35);
+  background: rgba(6, 95, 70, 0.25);
+}
+:global(.dark [data-sonner-toast][data-type="success"]) {
+  background: rgba(6, 95, 70, 0.3);
+}
+
+/* Error */
+:global([data-sonner-toast][data-type="error"]) {
+  --toast-bg: rgba(239, 68, 68, 0.15);
+  --toast-border: rgba(239, 68, 68, 0.35);
+  background: rgba(127, 29, 29, 0.25);
+}
+:global(.dark [data-sonner-toast][data-type="error"]) {
+  background: rgba(127, 29, 29, 0.3);
+}
+
+/* Info */
+:global([data-sonner-toast][data-type="info"]) {
+  --toast-bg: rgba(219, 234, 254, 0.75);
+  --toast-border: rgba(59, 130, 246, 0.3);
+}
+:global(.dark [data-sonner-toast][data-type="info"]) {
+  --toast-bg: rgba(30, 58, 138, 0.7);
+}
+
+/* Warning */
+:global([data-sonner-toast][data-type="warning"]) {
+  --toast-bg: rgba(254, 243, 199, 0.75);
+  --toast-border: rgba(245, 158, 11, 0.3);
+}
+:global(.dark [data-sonner-toast][data-type="warning"]) {
+  --toast-bg: rgba(120, 53, 15, 0.7);
+}
+
+/* Loading */
+:global([data-sonner-toast][data-type="loading"]) {
+  --toast-bg: rgba(59, 130, 246, 0.15);
+  --toast-border: rgba(59, 130, 246, 0.35);
+  background: rgba(30, 58, 138, 0.25);
+}
+:global(.dark [data-sonner-toast][data-type="loading"]) {
+  background: rgba(30, 58, 138, 0.3);
+}
+
+/* FROSTED GLASS NOISE — SAFE OVERLAY */
+:global([data-sonner-toast])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='3.5' numOctaves='4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* TEXT & ICON READABILITY */
+:global([data-sonner-toast] [data-title]) {
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.9);
+}
+:global(.dark [data-sonner-toast] [data-title]) {
+  color: rgba(255, 255, 255, 0.95);
+}
+
+:global([data-sonner-toast] [data-description]) {
+  color: rgba(0, 0, 0, 0.7);
+}
+:global(.dark [data-sonner-toast] [data-description]) {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+:global([data-sonner-toast] [data-icon]) {
+  filter: drop-shadow(0 0 2px currentColor);
+}
+
+/*CTA / ACTION BUTTONS — GLASS SAFE */
+:global([data-sonner-toast]) button {
+  background: rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(6px);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+:global([data-sonner-toast]) button:hover {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 12px rgba(255, 255, 255, 0.2);
+}
+
+:global(.dark [data-sonner-toast]) button {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+:global(.dark [data-sonner-toast]) button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* CLOSE BUTTON */
+:global([data-sonner-toast] [data-close-button]) {
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(6px);
+}

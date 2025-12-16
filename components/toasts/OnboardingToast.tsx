@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button"
 import { Sparkles } from "lucide-react"
-import { motion } from "motion/react"
 
 export interface OnboardingToastProps {
     id: string | number
@@ -12,12 +11,8 @@ export interface OnboardingToastProps {
 
 export function OnboardingToast({ onCompleteNow, onMaybeLater }: OnboardingToastProps) {
   return (
-    <motion.div 
-    initial={{ opacity: 0, y: 50 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0, y: 50 }}
-    transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
-    className="flex w-full max-w-sm bg-white/90 dark:bg-slate-800/90 backdrop-blur-xl border border-gray-200/50 dark:border-slate-700/50 rounded-2xl shadow-xl p-4 gap-3">
+    <div 
+    className="flex w-full max-w-sm p-4 gap-3">
       {/* Icon */}
       <div className="shrink-0">
         <div className="w-10 h-10 rounded-lg bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center">
@@ -53,6 +48,6 @@ export function OnboardingToast({ onCompleteNow, onMaybeLater }: OnboardingToast
           </Button>
         </div>
       </div>
-    </motion.div>
+    </div>
   )
 }

@@ -9,14 +9,14 @@ export async function onboardingUpdateData(
     data: OnboardingData
 ) {
 
-    const schema = z.object({
-        gender: z.enum(GENDER_VALUES),
-        ageRange: z.enum(AGE_RANGE_VALUES),
-        styleGoals: z.enum(STYLE_GOALS_VALUES).array(),
-        styleVibes: z.enum(STYLE_VIBES_VALUES).array(),
-        colorPalettes: z.enum(COLOR_PALETTES_VALUES).array(),
-        budgetRange: z.enum(BUDGET_RANGE_VALUES)
-    });
+const schema = z.object({
+    gender: z.enum(GENDER_VALUES),
+    ageRange: z.enum(AGE_RANGE_VALUES),
+    styleGoals: z.enum(STYLE_GOALS_VALUES).array(),
+    styleVibes: z.enum(STYLE_VIBES_VALUES).array(),
+    colorPalettes: z.enum(COLOR_PALETTES_VALUES).array(),
+    budgetRange: z.enum(BUDGET_RANGE_VALUES)
+});
 
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();

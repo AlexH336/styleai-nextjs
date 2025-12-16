@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "../globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 
 import { getCookieStatus } from "@/lib/actions";
 import { CookieGate } from "@/components/toasts/CookieGate";
@@ -27,9 +27,7 @@ export default async function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <Toaster
-          duration={Infinity}
-          />
+          <Toaster />
           <CookieGate cookie_status={CookieStatus} />
           {children}
         </ThemeProvider>

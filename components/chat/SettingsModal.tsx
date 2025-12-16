@@ -8,8 +8,11 @@ import { createPortal } from "react-dom";
 import { CustomSelect } from "./CustomSelect";
 import { MultiSelect } from "./MultiSelect";
 import { COLOR_PALETTES, STYLE_GOALS, STYLE_VIBES, BUDGET_OPTIONS, AGE_OPTIONS } from "../onboarding/constants";
-import { updateUsername } from "@/lib/settings-actions";
+import { updateEmail, updateUsername } from "@/lib/settings-actions";
 import { useProfile } from "@/contexts/userContext";
+import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import { set } from "zod";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -40,14 +43,52 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [colorPalettes, setColorPalettes] = useState<string[]>([]);
   const [budgetRange, setBudgetRange] = useState("");
   const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [displayEmail, setDisplayEmail] = useState("");
+  const [emailChanged, setEmailChanged] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
 
   const profile = useProfile();
+  const shouldShowSaveIcon = nameChanged && displayName.trim() !== "" && displayName !== profile.full_name;
+  const router = useRouter();
 
-  const handleSave = async () => {
+  const handleSaveName = async () => {
+    setIsSavingName(true);
     try{
-      await updateUsername(displayName);
+      const result = await updateUsername(displayName);
+      if (result.success) {
+        toast.success("Name updated successfully");
+        setDisplayName("");
+        router.refresh();
+      } else {
+        toast.error(result.error || "Failed to update name");
+      }
     } catch (error) {
-      return { success: false, error: "Error updating username" };
+      toast.error("An unexpected error occurred");
+    }
+    finally {
+      setIsSavingName(false);
+      setNameChanged(false);
+    }
+  };
+
+  const handleSaveEmail = async () => {
+    setIsSavingEmail(true);
+    try{
+      const result = await updateEmail(currentPassword, displayEmail);
+      if (result.success) {
+        toast.success("Email updated successfully");
+        setDisplayEmail("");
+        router.refresh();
+      } else {
+        toast.error(result.error || "Failed to update email");
+      }
+    } catch (error) {
+      toast.error("An unexpected error occurred");
+    }
+    finally {
+      setIsSavingEmail(false);
+      setEmailChanged(false);
     }
   };
 
@@ -287,13 +328,13 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                           className="w-full px-4 py-3 pr-12 bg-gray-50 dark:bg-slate-800/50 border border-gray-200 dark:border-slate-700 rounded-xl text-gray-900 dark:text-white placeholder:text-gray-400 focus:ring-2 focus:ring-cyan-500 focus:border-transparent outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                         <AnimatePresence>
-                          {nameChanged && !isSavingName && (
+                          {shouldShowSaveIcon && !isSavingName && (
                             <motion.button
                               initial={{ opacity: 0, scale: 0.8 }}
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.8 }}
                               transition={{ duration: 0.15 }}
-                              onClick={handleSave}
+                              onClick={handleSaveName}
                               className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 transition-colors"
                               aria-label="Save name"
                             >
