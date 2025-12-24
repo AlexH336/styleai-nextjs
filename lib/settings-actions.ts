@@ -133,9 +133,7 @@ export async function deleteAccount(confirmation: string) {
     }
     const { error } = await supabase
     .from('users')
-    .update({
-        deleted_at: new Date().toISOString(),
-    })
+    .delete()
     .eq('id', user.id);
     if (error) {
         console.error("Error deleting account:", error);
@@ -222,5 +220,3 @@ function extractPathFromUrl(avatar_url: string): string {
     }
     return avatar_url.split('avatars/').pop() || avatar_url;
 }
-
-

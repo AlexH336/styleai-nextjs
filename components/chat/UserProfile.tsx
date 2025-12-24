@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import SettingsModal from "./SettingsModal";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { signout } from "@/app/(auth)/actions";
+import { useProfile } from "@/contexts/userContext";
+import Image from "next/image";
 
 interface UserProfileProps {
   isCollapsed: boolean;
@@ -17,6 +19,7 @@ export default function UserProfile({ isCollapsed, user }: UserProfileProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const router = useRouter();
+  const profile = useProfile();
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -48,8 +51,18 @@ export default function UserProfile({ isCollapsed, user }: UserProfileProps) {
         className="w-full bg-gray-100/50 dark:bg-slate-800/50 hover:bg-gray-200/50 dark:hover:bg-slate-700/50 rounded-xl p-3 flex items-center gap-3 transition-all"
       >
         {/* Avatar */}
-        <div className="w-9 h-9 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white font-semibold text-sm shrink-0">
-          {user.email?.charAt(0).toUpperCase() || "?"}
+        <div className="w-9 h-9 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white font-semibold text-sm shrink-0 overflow-hidden">
+          {profile.avatar_url ? (
+            <Image 
+              src={profile.avatar_url} 
+              alt="Profile Picture" 
+              width={36} 
+              height={36} 
+              className="w-full h-full object-cover" 
+            />
+          ) : (
+            user.email?.charAt(0).toUpperCase() || "?"
+          )}
         </div>
 
         {!isCollapsed && (
