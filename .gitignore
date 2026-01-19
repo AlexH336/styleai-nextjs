@@ -14,14 +14,7 @@
 /coverage
 
 # Test scripts (local development only)
-lib/search/test-serp.ts
-lib/search/run-test.js
-lib/search/check-serp-quota.ts
-lib/search/test-scoring.ts
-lib/search/run-test-scoring.js
-lib/ai/test-intent.ts
-lib/ai/run-test-intent.js
-utils/supabase/test-client.ts
+/tests
 
 # next.js
 /.next/

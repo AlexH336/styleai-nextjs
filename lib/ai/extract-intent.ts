@@ -72,17 +72,6 @@ const intentExtractionSchema = {
     }
 }
 
-/**
- * Extracts search intent from a natural language query
- * 
- * @param query - User's search query (e.g., "vintage red dress for wedding")
- * @returns Structured intent object with extracted preferences
- * 
- * @example
- * const intent = await extractIntent("mens minimal black hoodie under $50");
- * // Returns: { gender: 'mens', styleVibes: ['minimal'], colors: ['black'], 
- * //           category: 'hoodie', maxPrice: 50 }
- */
 export async function extractIntent(query: string): Promise<ExtractedIntent> {
     try {
         const response = await openai.chat.completions.create({
@@ -102,7 +91,6 @@ export async function extractIntent(query: string): Promise<ExtractedIntent> {
             return {};
         }
         
-        // Type guard: ensure we have a function tool call
         const toolCall = message.tool_calls[0];
         if (toolCall.type === 'function') {
             const extractedData = JSON.parse(toolCall.function.arguments);
