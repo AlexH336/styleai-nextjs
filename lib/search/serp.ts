@@ -1,8 +1,9 @@
 import { createClient } from "@/utils/supabase/server";
 import { generateEmbedding } from "../ai/embedding";
-import { generateHash } from "../utils";
+import { generateHash } from "@/lib/utils";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { scoreProducts } from "../scoring/score-products";
+import { scoreProducts } from "@/lib/scoring/score-products";
+import { processUserIntent } from "@/lib/ai/intent-helpers";
 
 export interface SearchParams {
     query: string;
@@ -11,15 +12,34 @@ export interface SearchParams {
     supabaseClient?: SupabaseClient; // For testing - inject client to avoid cookies()
 }
 
+interface RawProduct {
+        product_id: string;
+        title: string;
+        price: string;
+        currency?: string;
+        link: string;
+        thumbnail: string;
+        source: string;
+        shipping?: string;
+        rating?: number;
+        reviews?: number;
+    }
+
+    interface CleanProduct {
+        product_id: string;
+        title: string;
+        price: string;
+        currency: string;
+        link: string;
+        image: string;
+        merchant: string;
+        shipping?: string;
+        rating?: number;
+        reviews?: number;
+    }
+
 export async function searchProducts({ query, userId, filters = {}, supabaseClient }: SearchParams) {
     const supabase = supabaseClient || await createClient();
-
-    const { data: userData, error } = await supabase
-    .from('users')
-    // more than 1 color pallete/style vibe should be considered
-    .select('daily_search_count, last_search_reset, preferred_merchants, budget_range, color_palettes, style_vibes')
-    .eq('id', userId)
-    .single();
 
     const blockedMerchants = [
         "temu",
@@ -28,10 +48,24 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         "aliexpress",
     ]
 
-    if (error) {
-        throw new Error("User not found.");
+    // Only fetch user data if userId is provided
+    let userData = null;
+    if (userId) {
+        const { data, error } = await supabase
+            .from('users')
+            .select('daily_search_count, last_search_reset, preferred_merchants, budget_range, color_palettes, style_vibes, gender')
+            .eq('id', userId)
+            .single();
+
+        if (error) {
+            console.error("Failed to fetch user data:", error);
+            // Continue without user preferences (guest mode)
+        } else {
+            userData = data;
+        }
     }
-    if (userId){
+
+    if (userId && userData){
         const resetNeeded = Date.now() - new Date(userData.last_search_reset).getTime();
         if (resetNeeded > 30 * 24 * 60 * 60 * 1000) {
             const { error: resetError } = await supabase
@@ -73,6 +107,7 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         return semanticHits[0].results;
     }
 
+    const queryIntent = await processUserIntent(query);
     // call serpAPI 
     const params = new URLSearchParams({
         engine: `google_shopping`,
@@ -99,20 +134,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
     const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`);
     const data = await response.json();
     const rawProducts = data.shopping_results || [];
-
-    interface RawProduct {
-        product_id: string;
-        title: string;
-        price: string;
-        currency?: string;
-        link: string;
-        thumbnail: string;
-        source: string;
-        shipping?: string;
-        rating?: number;
-        reviews?: number;
-    }
-
     const cleanData = rawProducts.map((item: RawProduct) => ({
         product_id: item.product_id,
         title: item.title,
@@ -125,19 +146,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         rating: item.rating,
         reviews: item.reviews,
     }));
-
-    interface CleanProduct {
-        product_id: string;
-        title: string;
-        price: string;
-        currency: string;
-        link: string;
-        image: string;
-        merchant: string;
-        shipping?: string;
-        rating?: number;
-        reviews?: number;
-    }
 
     const merchantFilter = (data: CleanProduct[], blockList: string[]) => {
         return data.filter((item: CleanProduct) => {
@@ -159,9 +167,9 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         );
         
         scoredProducts = scoreProducts(filteredData, {
-            color_palettes: userData.color_palettes || [],
-            style_vibes: userData.style_vibes || [],
-            budget_range: userData.budget_range || 'moderate',
+            color_palettes: queryIntent.colorPalettes.length > 0 ? queryIntent.colorPalettes : (userData.color_palettes || []),
+            style_vibes: queryIntent.styleVibes || userData.style_vibes || [],
+            budget_range: queryIntent.budgetRange || userData.budget_range || 'moderate',
             preferred_merchants: userData.preferred_merchants || [],
         });
     }

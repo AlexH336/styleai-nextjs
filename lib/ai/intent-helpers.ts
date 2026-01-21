@@ -1,25 +1,31 @@
 import { BUDGET_RANGES } from "@/lib/scoring/config";
 import { COLOR_PALETTES } from "@/lib/mappings/color-mappings";
 import openai  from '@/lib/openai'; 
-import { ExtractedIntent } from "./extract-intent";
-import test from "node:test";
+import { ExtractedIntent, extractIntent } from "@/lib/ai/extract-intent";
+import { createClient } from '@/utils/supabase/server';
 
-interface ColorInput {
+export interface ColorInput {
     color: string;
     context?: string;
 }
 
-interface PaletteMapping {
+export interface PaletteMapping {
     color: string;
     palette: string;
 }
 
-interface ContextString {
-    intentString: string;
+export interface ColorMappingResult {
+    colorPalettes: string[];
+    metadata: {
+        usedAI: boolean;
+        ambiguousCount: number;
+        unknownCount: number;
+    };
 }
 
-interface ColorMappingResult {
-    palettes: string[];
+export interface ProcessedIntent extends Omit<ExtractedIntent, 'colors' | 'maxPrice'> {
+    colorPalettes: string[];
+    budgetRange: 'budget' | 'moderate' | 'premium' | 'luxury';
     metadata: {
         usedAI: boolean;
         ambiguousCount: number;
@@ -135,25 +141,27 @@ const systemMessage = `
     }
 }
 
-export async function buildContextString(intent: ExtractedIntent): Promise<ContextString> {
+/**
+ * Builds natural language context string from intent for AI disambiguation.
+ * Takes first styleVibe + category + occasion + season.
+ */
+export function buildContextString(intent: ExtractedIntent): string {
     const parts: string[] = [];
 
     if (intent.styleVibes && intent.styleVibes.length > 0) {
-        parts.push(`${intent.styleVibes[0]}`);
+        parts.push(intent.styleVibes[0]);
     }
-    if (intent.category && intent.category.length > 0) {
-        parts.push(`${intent.category}`);
+    if (intent.category) {
+        parts.push(intent.category);
     }
-    if (intent.occasion && intent.occasion.length > 0) {
-        parts.push(`${intent.occasion}`);
+    if (intent.occasion) {
+        parts.push(intent.occasion);
     }
-    if (intent.season && intent.season.length > 0) {
-        parts.push(`${intent.season}`);
+    if (intent.season) {
+        parts.push(intent.season);
     }
-    if (parts.length === 0) {
-        return { intentString: '' };
-    }
-    return { intentString: parts.join(' ') };
+    
+    return parts.join(' ');
 }
 
 export async function decideColorMappingStrategy(
@@ -162,7 +170,7 @@ export async function decideColorMappingStrategy(
 ): Promise<ColorMappingResult> {
     if (!colors || colors.length === 0) {
         console.log("No colors provided for mapping.");
-        return { palettes: [], metadata: { usedAI: false, ambiguousCount: 0, unknownCount: 0 } };
+        return { colorPalettes: [], metadata: { usedAI: false, ambiguousCount: 0, unknownCount: 0 } };
     }
     const unambiguousPalettes: Set<string> = new Set<string>();
     const ambiguousColors: string[] = [];
@@ -196,7 +204,7 @@ export async function decideColorMappingStrategy(
         const mappedPalettes = Array.from(unambiguousPalettes);
         console.log("Final mapped palettes (no AI needed):", mappedPalettes);
         return {
-            palettes: mappedPalettes,
+            colorPalettes: mappedPalettes,
             metadata: {
                 usedAI: false,
                 ambiguousCount: ambiguousColors.length,
@@ -204,10 +212,10 @@ export async function decideColorMappingStrategy(
             }
         };
     }
-    const contextString = await buildContextString(intent);
+    const contextString = buildContextString(intent);
     const aiColorInputs: ColorInput[] = aiColors.map((color) => ({
         color,
-        context: contextString.intentString
+        context: contextString
     }));
     const aiMappings = await mapUnknownColorsWithAI(aiColorInputs);
     const aiPalettes = extractPalettesFromMappings(aiMappings);
@@ -215,7 +223,7 @@ export async function decideColorMappingStrategy(
     const finalPalettes = Array.from(finalPalettesSet);
     console.log("Final mapped palettes after AI processing:", finalPalettes);
     return {
-        palettes: finalPalettes,
+        colorPalettes: finalPalettes,
         metadata: {
             usedAI: aiColors.length > 0,
             ambiguousCount: ambiguousColors.length,
@@ -223,3 +231,37 @@ export async function decideColorMappingStrategy(
         }
     };
 }
+
+/**
+ * Main orchestration function. Processes user query through all helpers.
+ * Merges query intent with user preferences, with query taking priority.
+ */
+export async function processUserIntent(
+    userQuery: string,
+    userPreferences?: Partial<ExtractedIntent>
+): Promise<ProcessedIntent> {
+    let extractedIntent: ExtractedIntent;
+    try {
+        extractedIntent = await extractIntent(userQuery);
+    } catch (error) {
+        console.error("Error extracting intent:", error);
+        extractedIntent = {};
+    }
+    const mergedIntent = {...userPreferences, ...extractedIntent};
+
+    const colorResult = await decideColorMappingStrategy(
+        mergedIntent.colors,
+        mergedIntent
+    )
+
+    const budgetRange = inferBudgetRange(mergedIntent.maxPrice);
+    const {colors, maxPrice, ...rest} = mergedIntent;
+
+    return {
+        ...rest,
+        colorPalettes: colorResult.colorPalettes,
+        budgetRange,
+        metadata: colorResult.metadata
+    }
+}
+
