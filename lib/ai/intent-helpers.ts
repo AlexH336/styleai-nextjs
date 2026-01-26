@@ -2,7 +2,6 @@ import { BUDGET_RANGES } from "@/lib/scoring/config";
 import { COLOR_PALETTES } from "@/lib/mappings/color-mappings";
 import openai  from '@/lib/openai'; 
 import { ExtractedIntent, extractIntent } from "@/lib/ai/extract-intent";
-import { createClient } from '@/utils/supabase/server';
 
 export interface ColorInput {
     color: string;
@@ -178,11 +177,10 @@ export async function decideColorMappingStrategy(
     colors.forEach((color) => {
         const colorKey = color.trim().toLowerCase();
         const matchingPalettes: string[] = [];
-        let matchCount = 0;
+
     Object.entries(COLOR_PALETTES).forEach(([paletteName, paletteColors]) => {
         if ((paletteColors as readonly string[]).includes(colorKey) ) {
             matchingPalettes.push(paletteName);
-            matchCount++;
         }
     });
     if (matchingPalettes.length === 0) {
@@ -255,10 +253,9 @@ export async function processUserIntent(
     )
 
     const budgetRange = inferBudgetRange(mergedIntent.maxPrice);
-    const {colors, maxPrice, ...rest} = mergedIntent;
 
     return {
-        ...rest,
+        ...mergedIntent,
         colorPalettes: colorResult.colorPalettes,
         budgetRange,
         metadata: colorResult.metadata

@@ -2,15 +2,15 @@
 
 import { Plus, MessageSquare, Trash2, Sparkles, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
-import { Chat } from "./ChatPage";
+import { type Conversation } from "@/app/chat/actions";
 import UserProfile from "./UserProfile";
 import { useTheme } from "../ThemeProvider";
 import { useState, useEffect } from "react";
 import type { User } from "@supabase/supabase-js";
 
 interface SidebarProps {
-  chats: Chat[];
-  activeChatId: string;
+  conversations: Conversation[];
+  activeChatId: string | null;
   onNewChat: () => void;
   onSelectChat: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
@@ -19,7 +19,7 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  chats,
+  conversations,
   activeChatId,
   onNewChat,
   onSelectChat,
@@ -45,13 +45,13 @@ export default function Sidebar({
     return "Older";
   };
 
-  // Group chats by date
-  const groupedChats = chats.reduce((acc, chat) => {
-    const group = formatDate(chat.updatedAt);
+  // Group conversations by date
+  const groupedConversations = conversations.reduce((acc, conversation) => {
+    const group = formatDate(conversation.updated_at);
     if (!acc[group]) acc[group] = [];
-    acc[group].push(chat);
+    acc[group].push(conversation);
     return acc;
-  }, {} as Record<string, Chat[]>);
+  }, {} as Record<string, Conversation[]>);
 
   return (
     <motion.div
@@ -111,7 +111,7 @@ export default function Sidebar({
 
       {/* Chat History */}
       <div className="flex-1 overflow-y-auto px-3 space-y-4">
-        {Object.entries(groupedChats).map(([group, groupChats]) => (
+        {Object.entries(groupedConversations).map(([group, groupConversations]) => (
           <div key={group}>
             {!isCollapsed && (
               <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 mb-2">
@@ -119,14 +119,14 @@ export default function Sidebar({
               </h3>
             )}
             <div className="space-y-1">
-              {groupChats.map((chat) => (
+              {groupConversations.map((conversation) => (
                 <ChatHistoryItem
-                  key={chat.id}
-                  chat={chat}
-                  isActive={chat.id === activeChatId}
+                  key={conversation.id}
+                  conversation={conversation}
+                  isActive={conversation.id === activeChatId}
                   isCollapsed={isCollapsed}
-                  onSelect={() => onSelectChat(chat.id)}
-                  onDelete={() => onDeleteChat(chat.id)}
+                  onSelect={() => onSelectChat(conversation.id)}
+                  onDelete={() => onDeleteChat(conversation.id)}
                 />
               ))}
             </div>
@@ -142,13 +142,13 @@ export default function Sidebar({
 
 // Chat History Item Component
 function ChatHistoryItem({
-  chat,
+  conversation,
   isActive,
   isCollapsed,
   onSelect,
   onDelete,
 }: {
-  chat: Chat;
+  conversation: Conversation;
   isActive: boolean;
   isCollapsed: boolean;
   onSelect: () => void;
@@ -186,7 +186,7 @@ function ChatHistoryItem({
                 : "text-gray-700 dark:text-gray-300"
             }`}
           >
-            {chat.title}
+            {conversation.title || "New Conversation"}
           </span>
         )}
       </div>

@@ -76,9 +76,8 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
                 console.error("Failed to reset search count:", resetError);
             }
         }
-
         if (userData.daily_search_count >= 15) {
-            throw new Error("Daily search limit reached. Please upgrade your plan or wait until the next month.");
+            throw new Error("Monthly search limit reached. Please upgrade your plan or wait until the next month.");
         }
     }
 
@@ -118,13 +117,15 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         hl: 'en',
     });
 
-    const { error: incrementError } = await supabase
-    .from('users')
-    .update({ daily_search_count: userData.daily_search_count + 1 })
-    .eq('id', userId);
-    
-    if (incrementError) {
-        console.error("Failed to increment search count:", incrementError);
+    if ( userId && userData ) {
+        const { error: incrementError } = await supabase
+        .from('users')
+        .update({ daily_search_count: userData.daily_search_count + 1 })
+        .eq('id', userId);
+        
+        if (incrementError) {
+            console.error("Failed to increment search count:", incrementError);
+        }
     }
 
     if ( filters.price_max ) {

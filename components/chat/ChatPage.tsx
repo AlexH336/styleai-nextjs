@@ -6,60 +6,42 @@ import Sidebar from "./Sidebar";
 import ChatWindow from "./ChatWindow";
 import MobileChatHeader from "./MobileChatHeader";
 import type { User } from "@supabase/supabase-js";
-
-// Message type definition
-export interface Message {
-  id: string;
-  sender: "user" | "ai";
-  content: string;
-  timestamp: string;
-}
-
-// Chat conversation type
-export interface Chat {
-  id: string;
-  title: string;
-  messages: Message[];
-  createdAt: string;
-  updatedAt: string;
-}
+import { type Message, type Conversation, getUserConversations, getConversationHistory, sendMessage, deleteConversation } from "@/app/chat/actions";
 
 interface ChatPageProps {
   user: User;
+  conversations: Conversation[];
 }
 
-export default function ChatPage({ user }: ChatPageProps) {
-  // State for all chats (later will come from database)
-  const [chats, setChats] = useState<Chat[]>([
-    {
-      id: "welcome-chat",
-      title: "New Conversation",
-      messages: [
-        {
-          id: "1",
-          sender: "ai",
-          content: "Hello! I'm your AI fashion stylist. I can help you find the perfect outfit, discover new styles, or answer any fashion questions. What are you looking for today?",
-          timestamp: new Date().toISOString(),
-        }
-      ],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-  ]);
+export default function ChatPage({ user, conversations }: ChatPageProps) {
+
 
   // Currently active chat ID
-  const [activeChatId, setActiveChatId] = useState<string>("welcome-chat");
-  
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   // Sidebar collapsed state (for mobile)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  
   // Mobile sidebar visibility
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-
+  const [conversationsList, setConversations] = useState<Conversation[]>(conversations);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
   // Get active chat
-  const activeChat = chats.find(chat => chat.id === activeChatId);
+  const activeChat = conversationsList.find(chat => chat.id === activeChatId) || null;
 
-  // Detect mobile viewport
+  useEffect(() => {
+    if (!activeChatId) {
+      setMessages([])
+      return;
+    }
+    const fetchMessages = async () => {
+      setIsLoading(true);
+      const history = await getConversationHistory(activeChatId);
+      setMessages(history);
+      setIsLoading(false);
+    }
+    fetchMessages();
+  }, [activeChatId]);
+
   useEffect(() => {
     const checkMobile = () => {
       setIsSidebarCollapsed(window.innerWidth < 768);
@@ -69,70 +51,50 @@ export default function ChatPage({ user }: ChatPageProps) {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Add new message to active chat
-  const addMessage = (content: string, sender: "user" | "ai") => {
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      sender,
+  const handleSendMessage = async (content: string) => {
+    const tempMessage: Message = {
+      id: `temp-${Date.now()}`,
+      conversation_id: activeChatId || '',
+      role: "user",
       content,
-      timestamp: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
-
-    setChats(prevChats =>
-      prevChats.map(chat =>
-        chat.id === activeChatId
-          ? {
-              ...chat,
-              messages: [...chat.messages, newMessage],
-              updatedAt: new Date().toISOString(),
-              // Update title from first user message
-              title: chat.title === "New Conversation" && sender === "user" 
-                ? content.slice(0, 50) + (content.length > 50 ? "..." : "")
-                : chat.title
-            }
-          : chat
-      )
-    );
-  };
-
-  // Create new chat
-  const createNewChat = () => {
-    const newChat: Chat = {
-      id: `chat-${Date.now()}`,
-      title: "New Conversation",
-      messages: [
-        {
-          id: `msg-${Date.now()}`,
-          sender: "ai",
-          content: "Hello! I'm your AI fashion stylist. How can I help you today?",
-          timestamp: new Date().toISOString(),
-        }
-      ],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    setChats(prev => [newChat, ...prev]);
-    setActiveChatId(newChat.id);
-    setIsMobileSidebarOpen(false);
-  };
-
-  // Switch to different chat
-  const switchChat = (chatId: string) => {
-    setActiveChatId(chatId);
-    setIsMobileSidebarOpen(false);
-  };
-
-  // Delete chat
-  const deleteChat = (chatId: string) => {
-    setChats(prev => prev.filter(chat => chat.id !== chatId));
-    
-    // If deleted chat was active, switch to first available
-    if (chatId === activeChatId && chats.length > 1) {
-      const remainingChats = chats.filter(chat => chat.id !== chatId);
-      setActiveChatId(remainingChats[0].id);
+    setMessages(prev => [...prev, tempMessage]);
+    try{
+      const {conversationId} = await sendMessage(activeChatId, content);
+      if (!activeChatId) {
+        setActiveChatId(conversationId);
+        const updatedConversations = await getUserConversations(user.id);
+        setConversations(updatedConversations);
+      }
+      const updatedMessages = await getConversationHistory(conversationId);
+      setMessages(updatedMessages);
+    } catch (error) {
+      setMessages(prev => prev.filter(m => m.id !== tempMessage.id));
+      console.error("Error sending message:", error);
     }
-  };
+  }
+  const handleNewChat = () => {
+    setActiveChatId(null);
+    setMessages([]);
+  }
+
+  const handleSelectChat = (chatId: string) => {
+    setActiveChatId(chatId);
+  }
+
+  const handleDeleteChat = async (chatId: string) => {
+    try {
+      await deleteConversation(chatId);
+      setConversations(prev => prev.filter(c => c.id !== chatId));
+      if (activeChatId === chatId) {
+        setActiveChatId(null);
+        setMessages([]);
+      }
+    } catch (error) {
+      console.error("Error deleting conversation:", error);
+    }
+  }
 
   return (
     <div className="flex h-screen bg-linear-to-br from-slate-50 via-cyan-50/30 to-blue-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950/50 overflow-hidden">
@@ -182,11 +144,11 @@ export default function ChatPage({ user }: ChatPageProps) {
               className="fixed left-0 top-0 bottom-0 z-50 md:hidden"
             >
               <Sidebar
-                chats={chats}
+                conversations={conversationsList}
                 activeChatId={activeChatId}
-                onNewChat={createNewChat}
-                onSelectChat={switchChat}
-                onDeleteChat={deleteChat}
+                onNewChat={handleNewChat}
+                onSelectChat={handleSelectChat}
+                onDeleteChat={handleDeleteChat}
                 isCollapsed={false}
                 user={user}
               />
@@ -198,11 +160,11 @@ export default function ChatPage({ user }: ChatPageProps) {
       {/* Desktop Sidebar */}
       <div className="hidden md:block relative z-10">
         <Sidebar
-          chats={chats}
+          conversations={conversationsList}
           activeChatId={activeChatId}
-          onNewChat={createNewChat}
-          onSelectChat={switchChat}
-          onDeleteChat={deleteChat}
+          onNewChat={handleNewChat}
+          onSelectChat={handleSelectChat}
+          onDeleteChat={handleDeleteChat}
           isCollapsed={isSidebarCollapsed}
           user={user}
         />
@@ -211,8 +173,8 @@ export default function ChatPage({ user }: ChatPageProps) {
       {/* Main Chat Window */}
       <div className="flex-1 relative z-10 flex flex-col pt-14 md:pt-0">
         <ChatWindow
-          messages={activeChat?.messages || []}
-          onSendMessage={addMessage}
+          messages={messages}
+          onSendMessage={handleSendMessage}
           chatTitle={activeChat?.title || "New Chat"}
         />
       </div>

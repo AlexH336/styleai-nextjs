@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Message } from "./ChatPage";
+import { type Message } from "@/app/chat/actions";
 import { Sparkles, User, Copy, ThumbsUp, ThumbsDown } from "lucide-react";
 import { useState, useEffect } from "react";
 
@@ -11,7 +11,7 @@ interface MessageBubbleProps {
 }
 
 export default function MessageBubble({ message }: MessageBubbleProps) {
-  const isAI = message.sender === "ai";
+  const isAI = message.role === "assistant";
   const [isCopied, setIsCopied] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -79,7 +79,7 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
           <span className={`text-xs mt-1.5 block ${
             isAI ? 'text-gray-500 dark:text-gray-400' : 'text-white/70'
           }`}>
-            {mounted ? formatTime(message.timestamp) : '00:00 AM'}
+            {mounted ? formatTime(message.created_at) : '00:00 AM'}
           </span>
 
           {/* Action Buttons (for AI messages) */}

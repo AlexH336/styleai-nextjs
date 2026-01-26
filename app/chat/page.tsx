@@ -5,6 +5,7 @@ import { Toaster } from 'sonner';
 import { OnboardingGate } from '@/components/toasts/OnboardingGate';
 import { getOnboardingStatus } from '@/lib/actions';
 import { ProfileProvider } from '@/contexts/userContext';
+import { getUserConversations } from './actions';
 
 export default async function Page({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -14,6 +15,8 @@ export default async function Page({ children }: { children: React.ReactNode }) 
   if (error || !data.user) {
     redirect('/sign-in');
   }
+
+  const conversationList = await getUserConversations(data.user.id);
 
   const {data: profileData, error: profileError} = await supabase
   .from('users')
@@ -28,7 +31,7 @@ export default async function Page({ children }: { children: React.ReactNode }) 
   return (
     <ProfileProvider profile={profileData}>
   <>
-    <ChatPage user={data.user} />
+    <ChatPage user={data.user} conversations={conversationList} />
     <OnboardingGate onboarding_status={onboardingStatus} />
     {children}
   </>
