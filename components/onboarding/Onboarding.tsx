@@ -14,7 +14,6 @@ import { OnboardingStep } from "./constants";
 import { onboardingSkip, onboardingUpdateData } from "@/app/onboarding/actions";
 import { AlertCircle } from "lucide-react";
 
-// Type guard to check if onboarding data is complete
 function isOnboardingComplete(data: PartialOnboardingData): data is OnboardingData {
   return !!(
     data.gender &&
@@ -57,7 +56,6 @@ export function Onboarding() {
   };
 
   const handleComplete = async () => {
-    // Validate all required fields before submitting
     if (!isOnboardingComplete(formData)) {
       setError("Please complete all required fields");
       return;

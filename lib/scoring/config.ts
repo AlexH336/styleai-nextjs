@@ -6,7 +6,8 @@ export const SCORING_WEIGHTS = {
     BUDGET_BELOW: 0.5,
     RATING_HIGH: 1,
     RATING_MEDIUM: 0.25,
-    PREFERRED_MERCHANT: 0.5
+    PREFERRED_MERCHANT: 0.5,
+    SEMANTIC_MATCH: 5.5, 
 };
 
 export const BUDGET_RANGES = {

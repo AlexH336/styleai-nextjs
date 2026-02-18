@@ -1,17 +1,3 @@
-/**
- * Color Palette Mappings
- * 
- * Maps user's chosen color palettes to actual color keywords
- * that might appear in product titles.
- * 
- * Usage:
- * - User selects "Monochrome" in onboarding
- * - Product title: "Classic Black Turtleneck"
- * - extractColors(title) → ['black']
- * - COLOR_PALETTES['Monochrome'].includes('black') → TRUE ✅
- * - Award points for color match!
- */
-
 export const COLOR_PALETTES = {
   Monochrome: [
     'black',

@@ -138,7 +138,6 @@ export default function UserProfile({ isCollapsed, user }: UserProfileProps) {
             {/* Logout */}
             <button
               onClick={() => {
-                // Handle logout (implement later with Supabase)
                 signout();
                 setIsOpen(false);
               }}

@@ -2,6 +2,7 @@ import openai from '@/lib/openai';
 
 // TypeScript interface (for type safety in our code)
 export interface ExtractedIntent {
+    intentType: 'product_search' | 'style_advice' | 'general_chat';
     colors?: string[];              
     styleVibes?: string[];          
     category?: string;              
@@ -12,7 +13,7 @@ export interface ExtractedIntent {
     fit?: string;                   
     pattern?: string;               
     season?: string;                
-    occasion?: string;              
+    occasion?: string;             
 }
 
 const intentExtractionSchema = {
@@ -21,6 +22,14 @@ const intentExtractionSchema = {
     parameters: {
         type: 'object',
         properties: {
+            intentType: {
+                type: 'string',
+                enum: ['product_search', 'style_advice', 'general_chat'],
+                description: `Classify user's primary goal:
+                - "product_search": User wants to FIND/BUY items (e.g., "show me red dresses", "nike shoes under $100")
+                - "style_advice": User wants STYLING TIPS (e.g., "how to wear black jeans?", "what goes with this?", "help me style")
+                - "general_chat": Greetings, off-topic, or unclear (e.g., "hi", "how are you", "tell me a joke")`
+            },
             colors: {
                 type: 'array',
                 items: { type: 'string' },
@@ -68,7 +77,8 @@ const intentExtractionSchema = {
                 type: 'string',
                 description: 'Use case or event (e.g., "wedding", "gym", "work", "casual", "formal", "party", "vacation")'
             }
-        }
+        },
+        required: ['intentType']
     }
 }
 
@@ -87,7 +97,6 @@ export async function extractIntent(query: string): Promise<ExtractedIntent> {
         const message = response.choices[0]?.message;
         
         if (!message?.tool_calls || message.tool_calls.length === 0) {
-            console.log("No intent extracted from query:", query);
             return {};
         }
         
@@ -100,7 +109,7 @@ export async function extractIntent(query: string): Promise<ExtractedIntent> {
         return {};
         
     } catch (error) {
-        console.log("Error during intent extraction:", error);
+        console.error("Error during intent extraction:", error);
         return {};
     }
 }

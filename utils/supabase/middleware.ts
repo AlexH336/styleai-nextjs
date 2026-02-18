@@ -88,7 +88,7 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.redirect(url)
     }
   } else {
-    console.log('[Middleware] No user found, skipping onboarding check')
+    // No user found, skip onboarding check
   }
 
   // IMPORTANT: You *must* return the supabaseResponse object as it is.

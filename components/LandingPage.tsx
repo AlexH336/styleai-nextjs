@@ -12,9 +12,7 @@ import { Testimonials } from "./Testimonials";
 import { FinalCTA } from "./FinalCTA";
 import { Footer } from "./Footer";
 
-// Floating particle component with stable random values
 const Particle = ({ delay, index }: { delay: number; index: number }) => {
-  // Use index as seed for consistent server/client rendering
   const randomX = useMemo(() => (index * 7.3829) % 100, [index]);
   const randomDuration = useMemo(() => 15 + ((index * 3.1415) % 10), [index]);
   const randomXOffset = useMemo(() => ((index * 11.2) % 100) - 50, [index]);

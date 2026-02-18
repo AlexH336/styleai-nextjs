@@ -1,3 +1,5 @@
+import { generateEmbedding } from "../ai/embedding";
+import { cosineSimilarity } from "../ai/similarity";
 import { matchesColorPalettes } from "../mappings/color-mappings";
 import { matchesStyleVibes } from "../mappings/style-mappings";
 import { SCORING_WEIGHTS, BUDGET_RANGES } from './config';
@@ -13,6 +15,7 @@ interface Product {
     rating?: number;
     reviews?: number;
     shipping?: string; // "Free shipping" or "$5.99"
+    title_embedding?: number[];  // Vector embedding for semantic search
 }
 
 interface UserPreferences {
@@ -30,13 +33,18 @@ interface ScoredProduct extends Product {
     budget: number;
     rating: number;
     merchant: number;
+    title_embedding: number;
   };
 }
 
-export function scoreProducts(
+export async function scoreProducts(
     products: Product[],
     userPrefs: UserPreferences
-): ScoredProduct[] {
+): Promise<ScoredProduct[]> {
+
+    const profileText = createUserProfileText(userPrefs);
+    const userProfileEmbedding = await generateEmbedding(profileText);
+
     const scored = products.map(product => {
         let score = 0;
         const scoreBreakdown = {
@@ -44,7 +52,8 @@ export function scoreProducts(
             style: 0,
             budget: 0,
             rating: 0,
-            merchant: 0
+            merchant: 0,
+            title_embedding: 0,
         };
         //clean and parse to float
         const priceNum = parseFloat(product.price.replace(/[^0-9.]/g, ''));
@@ -89,7 +98,17 @@ export function scoreProducts(
                 scoreBreakdown.merchant += SCORING_WEIGHTS.PREFERRED_MERCHANT;
             }
         }
+        if (product.title_embedding && userProfileEmbedding) {
+            const similarity = cosineSimilarity(product.title_embedding, userProfileEmbedding);
+            const semanticScore = similarity * SCORING_WEIGHTS.SEMANTIC_MATCH;
+            score += semanticScore;
+            scoreBreakdown.title_embedding += semanticScore;
+        }
         return {...product, score, scoreBreakdown};
     });
     return scored.sort((a, b) => b.score - a.score);
+}
+
+function createUserProfileText(userPrefs: UserPreferences): string {
+    return `Colors: ${userPrefs.color_palettes.length > 0 ? userPrefs.color_palettes.join(', ') : 'none'}. Styles: ${userPrefs.style_vibes.length > 0 ? userPrefs.style_vibes.join(', ') : 'none'}`;
 }

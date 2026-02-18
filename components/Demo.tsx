@@ -17,7 +17,6 @@ const demoResponses = [
   "Great choice! I found 3 blazers in your size that match: 1) Navy wool-blend blazer ($89, arrives tomorrow) 2) Charcoal modern-fit ($125, free returns) 3) Grey textured blazer ($79, sustainable brand). Want to see matching trousers, or should I check your wardrobe first?",
 ];
 
-// Typing indicator component
 const TypingIndicator = () => (
   <div className="flex gap-3 justify-start">
     <div className="w-10 h-10 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-500/30 ring-2 ring-cyan-400/20">
@@ -59,15 +58,12 @@ export const Demo = forwardRef<HTMLElement>((props, ref) => {
   const handleSend = () => {
     if (!input.trim() || messageCount >= 3 || isTyping) return;
 
-    // Add user message
     const userMessage: Message = { role: "user", content: input };
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
     
-    // Show typing indicator
     setIsTyping(true);
 
-    // Add AI response after delay
     setTimeout(() => {
       const aiResponse = demoResponses[messageCount];
       setMessages((prev) => [...prev, { role: "assistant", content: aiResponse }]);

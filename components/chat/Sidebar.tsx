@@ -140,7 +140,6 @@ export default function Sidebar({
   );
 }
 
-// Chat History Item Component
 function ChatHistoryItem({
   conversation,
   isActive,

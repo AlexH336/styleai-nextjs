@@ -2,8 +2,10 @@
 
 import { motion } from "motion/react";
 import { type Message } from "@/app/chat/actions";
-import { Sparkles, User, Copy, ThumbsUp, ThumbsDown } from "lucide-react";
+import { Sparkles, User, Copy } from "lucide-react";
 import { useState, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
+import ProductCard from "./ProductCard";
 
 interface MessageBubbleProps {
   message: Message;
@@ -69,11 +71,24 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
               : 'bg-linear-to-r from-cyan-500 to-blue-500 text-white border-transparent'
           }`}
         >
-          <p className={`text-sm leading-relaxed whitespace-pre-wrap ${
+          <div className={`text-sm leading-relaxed whitespace-pre-wrap ${
             isAI ? 'text-gray-800 dark:text-gray-200' : 'text-white'
           }`}>
-            {message.content}
-          </p>
+            <ReactMarkdown>
+              {message.content}
+            </ReactMarkdown>
+          </div>
+
+          {/* Product Cards (for AI messages with products) */}
+          {isAI && message.products && message.products.length > 0 && (
+            <div className="mt-4 pt-4 border-t border-gray-200 dark:border-slate-700">
+              <div className="flex gap-3 overflow-x-auto pb-2 -mx-2 px-2 scrollbar-thin scrollbar-thumb-gray-300 dark:scrollbar-thumb-slate-600 scrollbar-track-transparent">
+                {message.products.map((product) => (
+                  <ProductCard key={product.product_id} product={product} />
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Timestamp */}
           <span className={`text-xs mt-1.5 block ${
@@ -91,18 +106,6 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
                 aria-label="Copy message"
               >
                 <Copy className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
-              </button>
-              <button
-                className="p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors"
-                aria-label="Like response"
-              >
-                <ThumbsUp className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
-              </button>
-              <button
-                className="p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors"
-                aria-label="Dislike response"
-              >
-                <ThumbsDown className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
               </button>
             </div>
           )}

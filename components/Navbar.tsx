@@ -25,11 +25,9 @@ export function Navbar({ demoSectionRef }: NavbarProps) {
 
   useEffect(() => {
     const handleScroll = () => {
-      // Check if user has scrolled down
       const scrollPosition = window.scrollY;
       setScrolled(scrollPosition > 50);
 
-      // Check if user has scrolled past demo section
       if (demoSectionRef?.current) {
         const demoRect = demoSectionRef.current.getBoundingClientRect();
         const demoBottom = demoRect.bottom + window.scrollY;

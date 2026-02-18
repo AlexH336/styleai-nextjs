@@ -48,7 +48,6 @@ export function OnboardingGate({ onboarding_status }: OnboardingGateProps) {
             setToastId(id);
         }
         
-        // Cleanup: dismiss toast when component unmounts
         return () => {
             setToastId((currentId) => {
                 if (currentId) {

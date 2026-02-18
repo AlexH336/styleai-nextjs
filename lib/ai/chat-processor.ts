@@ -5,7 +5,6 @@ import { createClient } from '@/utils/supabase/server';
 import openai from '@/lib/openai';
 import type { Message } from '@/app/chat/actions';
 
-
 // TYPE DEFINITIONS
 export interface ProcessedMessage {
     products: any[];
@@ -18,7 +17,7 @@ export interface FollowUpDetection {
     isFollowUp: boolean;
     previousQuery?: string;
     refinementType?: 'price' | 'color' | 'style' | 'general';
-    combinedQuery?: string;
+    standaloneQuery?: string;
 }
 
 // MAIN MESSAGE PROCESSOR
@@ -29,7 +28,7 @@ export interface FollowUpDetection {
  * 1. Analyze conversation history for follow-up patterns
  * 2. Extract intent from current message
  * 3. If follow-up: merge with previous context
- * 4. Search products using combined query
+ * 4. Search products using standalone query
  * 5. Return structured result
  * 
  * @param content - User's current message
@@ -43,8 +42,23 @@ export async function processUserMessage(
     const supabase = await createClient();
 
     const followUpData = await detectFollowUp(content, conversationHistory);
-    const searchQuery = followUpData.combinedQuery || content;
+    const searchQuery = followUpData.standaloneQuery || content;
+    
+    console.log('🔄 Follow-up detection:', {
+        isFollowUp: followUpData.isFollowUp,
+        refinementType: followUpData.refinementType,
+        original: content,
+        merged: searchQuery
+    });
+    
     const intent = await processUserIntent(searchQuery);
+    
+    console.log('🎯 Intent extracted:', {
+        intentType: intent.intentType,
+        maxPrice: intent.maxPrice,
+        colorPalettes: intent.colorPalettes,
+        category: intent.category
+    });
 
     const { data: { user }, error } = await supabase.auth.getUser();
     const userId = user?.id;
@@ -52,11 +66,36 @@ export async function processUserMessage(
         console.error("Error fetching user:", error);
     }
 
+    if (intent.intentType === 'style_advice') {
+        return {
+            products: [],
+            intent,
+            isFollowUp: followUpData.isFollowUp,
+            refinementType: followUpData.refinementType
+        }
+    }
+    if (intent.intentType === 'general_chat') {
+        return {
+            products: [],
+            intent,
+            isFollowUp: followUpData.isFollowUp,
+        }
+    }
+    
+    // Build filters from intent
+    const filters: Record<string, string> = {};
+    if (intent.maxPrice) {
+        filters.price_max = intent.maxPrice.toString();
+        console.log('💰 Applying price filter:', filters.price_max);
+    }
+    
     const searchResults = await searchProducts({
         query: searchQuery,
         userId: userId,
+        filters: filters,
         supabaseClient: supabase
-      });
+    });
+
     if (searchResults && 'products' in searchResults && 'hasPreferences' in searchResults) {
         const products = searchResults.products || [];
         return {
@@ -78,7 +117,6 @@ export async function processUserMessage(
 }
 
 
-// SMART FOLLOW-UP DETECTION
 export async function detectFollowUp(
     currentMessage: string,
     previousMessages: Message[]
@@ -88,35 +126,40 @@ export async function detectFollowUp(
         return { isFollowUp: false };
     }
 
-    // Get last user message for context
     const previousUserMessages = previousMessages.filter(m => m.role === 'user');
     const lastUserMessage = previousUserMessages[previousUserMessages.length - 1];
 
     if (!lastUserMessage) return { isFollowUp: false };
 
-    // Build prompt for AI
-    const prompt = `Analyze if the current message is refining/modifying the previous search query.
+    const prompt = `You are a search query optimizer for a fashion e-commerce system.
+        Previous search: "${lastUserMessage.content}"
+        Current message: "${currentMessage}"
 
-Previous search: "${lastUserMessage.content}"
-Current message: "${currentMessage}"
+        Task: Determine if this is a follow-up refinement, and create an optimal standalone query.
 
-Refinement types:
-- PRICE: Budget/cost changes (e.g., "cheaper", "under $50", "more expensive", "cost less", "undre $50" [typo])
-- COLOR: Color changes (e.g., "in red", "black one", "darker shade", "blak" [typo])
-- STYLE: Vibe/style changes (e.g., "more casual", "formal version", "less dressy")
-- GENERAL: Vague refinements (e.g., "something else", "different options")
-- NONE: Completely new/unrelated search
+        REFINEMENT TYPES:
+        - PRICE: Budget changes ("cheaper", "under $50") 
+        - COLOR: Color changes ("in red", "make it blue", "actually black")
+        - STYLE: Vibe changes ("more casual", "formal version")
+        - GENERAL: Vague modifications ("something else", "different")
+        - NONE: Completely new search (different item/topic)
 
-Rules:
-- If message refines previous search → isFollowUp: true
-- If message is brand new topic → isFollowUp: false
-- Handle typos and natural language variations
+        QUERY MERGING RULES:
+        1. For COLOR refinements: Replace/override colors, don't append
+        Example: "red dress" + "actually blue" → "blue dress" (NOT "red dress actually blue")
+        2. For PRICE refinements: Add budget naturally
+        Example: "blazer" + "under $100" → "blazer under $100"
+        3. For STYLE refinements: Merge adjectives naturally
+        Example: "blazer" + "more casual" → "casual blazer"
+        4. For replacements (e.g., "actually", "no wait"): Fully replace the relevant part
+        5. Always create a query that sounds like a SINGLE Google Shopping search
 
-Respond with JSON only:
-{
-  "isFollowUp": boolean,
-  "refinementType": "price" | "color" | "style" | "general" | null
-}`;
+        Respond with JSON:
+        {
+        "isFollowUp": boolean,
+        "refinementType": "price" | "color" | "style" | "general" | null,
+        "standaloneQuery": string
+    }`;
 
     try {
         const response = await openai.chat.completions.create({
@@ -126,8 +169,8 @@ Respond with JSON only:
                 content: prompt
             }],
             response_format: { type: 'json_object' },
-            temperature: 0.2,  
-            max_tokens: 60
+            temperature: 0.1,  
+            max_tokens: 150  // Increased for standalone query generation
         });
 
         const result = JSON.parse(response.choices[0].message.content || '{}');
@@ -142,20 +185,19 @@ Respond with JSON only:
                 isFollowUp: true,
                 previousQuery: lastUserMessage.content,
                 refinementType,
-                combinedQuery: `${lastUserMessage.content} ${currentMessage}`
+                standaloneQuery: result.standaloneQuery
             };
         }
 
-        return { isFollowUp: false };
+        return { isFollowUp: false, standaloneQuery: result.standaloneQuery };
 
     } catch (error) {
         console.error('AI follow-up detection failed:', error);
-        return { isFollowUp: false };
+        return { isFollowUp: false, standaloneQuery: currentMessage };
     }
 }
 
 
-// CONVERSATION TITLE GENERATION
 export async function generateConversationTitle(
     firstMessage: string
 ): Promise<string> {
@@ -185,55 +227,3 @@ export async function generateConversationTitle(
     const title = response.choices[0].message.content?.trim() || 'New Conversation';
     return title.substring(0, 50);
 }
-
-// ============================================================================
-// IMPLEMENTATION EXAMPLES
-// ============================================================================
-
-/**
- * EXAMPLE USAGE:
- * 
- * // First message in conversation
- * const result1 = await processUserMessage("navy blazer for work", []);
- * // result1.isFollowUp = false
- * // result1.products = [5 navy blazers]
- * 
- * // Follow-up message (price refinement)
- * const history = [
- *   { role: 'user', content: 'navy blazer for work', ... },
- *   { role: 'assistant', content: 'I found 5 blazers...', products: [...] }
- * ];
- * const result2 = await processUserMessage("under $80", history);
- * // result2.isFollowUp = true
- * // result2.refinementType = 'price'
- * // Searches with combined query: "navy blazer for work under $80"
- * 
- * // Follow-up message (color refinement)
- * const result3 = await processUserMessage("in black", history);
- * // result3.isFollowUp = true
- * // result3.refinementType = 'color'
- * // Searches: "navy blazer for work in black" → finds black blazers
- */
-
-/**
- * TESTING STRATEGY:
- * 
- * 1. Test basic search (no history):
- *    - processUserMessage("red dress", [])
- *    - Should return products, isFollowUp=false
- * 
- * 2. Test price follow-up:
- *    - First: "navy blazer"
- *    - Then: "under $50"
- *    - Should detect price refinement, combine queries
- * 
- * 3. Test color follow-up:
- *    - First: "dress for wedding"
- *    - Then: "in red"
- *    - Should detect color refinement
- * 
- * 4. Test non-follow-up (new search):
- *    - First: "navy blazer"
- *    - Then: "red dress for wedding"
- *    - Should NOT be follow-up (completely different query)
- */

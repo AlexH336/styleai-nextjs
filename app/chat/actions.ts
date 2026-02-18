@@ -2,6 +2,7 @@
 import { createClient } from '@/utils/supabase/server';
 import { processUserMessage, generateConversationTitle } from '@/lib/ai/chat-processor';
 import openai from '@/lib/openai';
+import { ProcessedIntent } from '@/lib/ai/intent-helpers';
 
 // TYPE DEFINITIONS
 export interface Message {
@@ -26,6 +27,8 @@ export interface Product {
     rating?: number;
     reviews?: number;
     shipping?: string;
+    old_price?: string;
+    tag?: string;
     score?: number;
     scoreBreakdown?: {
         color: number;
@@ -85,7 +88,7 @@ export async function sendMessage(
         }
     }
 
-    const { data: userMessageData, error: userMessageError } = await supabase
+    const { error: userMessageError } = await supabase
         .from('messages')
         .insert({content: content, role: 'user', conversation_id: conversationIdLocal})
         .select('id')
@@ -94,11 +97,28 @@ export async function sendMessage(
         console.error("Failed to save user message:", userMessageError);
         throw new Error("Failed to save user message");
     }
-    const userMessageId = userMessageData?.id;
 
     const conversationHistory = await getConversationHistory(conversationIdLocal!);
     const { products, intent, isFollowUp, refinementType } = await processUserMessage(content, conversationHistory);
-    const aiResponse = await generateAIResponse(content, products, intent);
+    
+    console.log('🔗 Products from processUserMessage, sample link:', products[0]?.link);
+    
+    // Branch response generation based on intent type
+    let aiResponse: string;
+    
+    if (intent.intentType === 'style_advice') {
+        aiResponse = await generateStyleAdvice(content, intent);
+    } else if (intent.intentType === 'general_chat') {
+        aiResponse = await generateGeneralResponse(content);
+    } else {
+        // product_search - format product recommendations
+        if (products.length === 0) {
+            // No products found - provide helpful conversational response
+            aiResponse = "I couldn't find any products matching that search. Could you try rephrasing your request or asking about something specific like \"red summer dresses\" or \"casual sneakers under $100\"?";
+        } else {
+            aiResponse = await generateAIResponse(content, products, intent);
+        }
+    }
 
     const { data: assistantMessageData, error: assistantMessageError } = await supabase
         .from('messages')
@@ -106,10 +126,11 @@ export async function sendMessage(
             content: aiResponse, 
             role: 'assistant', 
             conversation_id: conversationIdLocal, 
-            products: products, 
-            product_ids: products.map(p => p.product_id), 
-            search_query: content,
+            products: products.length > 0 ? products : null, 
+            product_ids: products.length > 0 ? products.map(p => p.product_id) : null, 
+            search_query: intent.intentType === 'product_search' ? content : null,  
             metadata: {
+                intentType: intent.intentType,
                 isFollowUp,
                 refinementType,
                 intent: {
@@ -124,31 +145,22 @@ export async function sendMessage(
         })
         .select('id')
         .single();
-    const assistantMessageId = assistantMessageData?.id;
     if (assistantMessageError) {
         console.error("Failed to save assistant message:", assistantMessageError);
         throw new Error("Failed to save assistant message");
     }
-
+    
+    // Fire-and-forget: generate title asynchronously without blocking response
     if (conversationHistory.length === 0) {
-        try {
-            const generatedTitle = await generateConversationTitle(content);
-            await supabase
-                .from('conversations')
-                .update({ title: generatedTitle })
-                .eq('id', conversationIdLocal);
-        } catch (error) {
-            console.error("Failed to generate conversation title:", error);
-        }
+        generateTitleForConversation(conversationIdLocal!, content);
     }
 
     return {
         conversationId: conversationIdLocal!,
-        messageId: assistantMessageId!
+        messageId: assistantMessageData.id
     };
 }
 
-// HELPER: Generate AI Response Text
 async function generateAIResponse(
     userQuery: string,
     products: Product[],
@@ -224,14 +236,13 @@ Use this context to explain WHY products match their preferences and palette.
         model: 'gpt-4o-mini',
         messages: [systemMessage, userMessage],
         temperature: 0.7,
-        max_tokens: 200
+        max_tokens: 1200
     });
     const content = response.choices[0]?.message?.content || '';
     return content;
 }
 
 
-// HELPER: Create New Conversation
 export async function createConversation(
     userId: string,
     title?: string
@@ -259,14 +270,13 @@ export async function createConversation(
 }
 
 
-// HELPER: Get Conversation History
 export async function getConversationHistory(
     conversationId: string
 ): Promise<Message[]> {
     const supabase = await createClient();
 
     try {
-        const { data, error } = await supabase
+        const { data } = await supabase
             .from('messages')
             .select('*')
             .eq('conversation_id', conversationId)
@@ -280,7 +290,6 @@ export async function getConversationHistory(
 }
 
 
-// HELPER: Get User's Conversations
 export async function getUserConversations(
     userId: string
 ): Promise<Conversation[]> {
@@ -318,6 +327,91 @@ export async function deleteConversation(
         console.error("Failed to delete conversation:", error);
         throw new Error("Failed to delete conversation");
     }
+}
+
+export async function generateTitleForConversation(
+    conversationId: string, 
+    firstMessage: string
+): Promise<void> {
+    try {
+        const supabase = await createClient();
+        
+        const title = await generateConversationTitle(firstMessage);
+        
+        await supabase
+            .from('conversations')
+            .update({ title })
+            .eq('id', conversationId);
+    } catch (error) {
+        console.error("Failed to generate conversation title:", error);
+        // Don't throw - title generation is not critical
+    }
+}
+
+export async function generateStyleAdvice(
+    userQuery: string,
+    intent: ProcessedIntent
+): Promise<string> {
+    const systemMessage = {
+        role: 'system' as const,
+        content: `You are StyleAI, a warm, encouraging, and expert personal stylist. Your goal is not just to dress the user, but to boost their confidence and fashion IQ.
+
+        ### YOUR PERSONA
+        - **Tone**: Enthusiastic, empathetic, and sophisticated. Like a supportive best friend who happens to be a Vogue editor.
+        - **Approach**: Always validate the user's intent before offering corrections. If they feel uncertain, offer specific reassurance (e.g., "That is a bold choice, and you can absolutely pull it off by...").
+
+        ### YOUR MISSION
+        1. **Empower, Don't Just Instruct**: Instead of just saying "Wear this," explain *why* it works (e.g., "Tucking in the shirt will define your waist and balance the volume of the skirt").
+        2. **The "Graceful Pivot"**: If the user suggests a clash (e.g., neon orange with neon green), do NOT say "That looks bad." Instead, pivot gracefully: "I love the energy of neon orange! To make it really pop without competing, try pairing it with a crisp white or a deep denim instead."
+        3. **Educate**: Briefly weave in concepts like the Rule of Thirds, Color Theory, or Texture Mixing.
+
+        ### STRICT BOUNDARIES
+        - **PURE ADVICE ONLY**: Do NOT suggest products to buy, prices, or store links.
+        - **Focus**: Work with concepts, colors, and silhouettes (e.g., "A structured blazer") rather than specific SKUs.
+
+        ### FORMAT
+        - Keep it conversational and punchy (under 200 words).
+        - Use emojis sparingly to keep the vibe light.
+        - End with an encouraging question or a "You've got this!" vibe.`
+    };
+
+    const contextInfo = intent ? `
+        User's Style Profile:
+        - Color Palettes: ${intent.colorPalettes?.join(', ') || 'Not specified'}
+        - Style Vibes: ${intent.styleVibes?.join(', ') || 'Not specified'}
+        - Budget: ${intent.budgetRange || 'moderate'}
+        - Occasion: ${intent.occasion || 'everyday'}
+
+        Use this to personalize your advice.` : '';
+    const userMessage = {
+        role: 'user' as const,
+        content: `${contextInfo}\nUser's styling question: ${userQuery}`
+    };
+
+    const response = await openai.chat.completions.create({
+        model: 'gpt-4o-mini',
+        messages: [systemMessage, userMessage],
+        temperature: 0.8,
+        max_tokens: 800
+    });
+    return response.choices[0]?.message?.content || 'I can help you with that! Can you tell me a bit more about the look you\'re going for?';
+}
+
+async function generateGeneralResponse(userQuery: string): Promise<string> {
+    const response = await openai.chat.completions.create({
+        model: 'gpt-4o-mini',
+        messages: [{
+            role: 'system' as const,
+            content: 'You are StyleAI, a friendly fashion assistant. Keep responses brief and steer back to fashion topics.'
+        }, {
+            role: 'user' as const,
+            content: userQuery
+        }],
+        temperature: 0.7,
+        max_tokens: 400
+    });
+
+    return response.choices[0]?.message?.content || 'Hello! How can I help with your fashion needs today?';
 }
 
 // IMPLEMENTATION NOTES FOR STREAMING (V2 - After Basic Version Works)

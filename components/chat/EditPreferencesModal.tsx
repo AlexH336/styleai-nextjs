@@ -39,7 +39,6 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
   const [avatarPreview, setAvatarPreview] = useState<string | null>(currentPreferences.avatarUrl || null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // TODO: Add your handlers here
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const avatarFile = e.target.files?.[0];
     if (!avatarFile){

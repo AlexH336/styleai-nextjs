@@ -6,7 +6,7 @@ import Sidebar from "./Sidebar";
 import ChatWindow from "./ChatWindow";
 import MobileChatHeader from "./MobileChatHeader";
 import type { User } from "@supabase/supabase-js";
-import { type Message, type Conversation, getUserConversations, getConversationHistory, sendMessage, deleteConversation } from "@/app/chat/actions";
+import { type Message, type Conversation, getUserConversations, getConversationHistory, sendMessage, deleteConversation, generateTitleForConversation } from "@/app/chat/actions";
 
 interface ChatPageProps {
   user: User;
@@ -24,8 +24,6 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [conversationsList, setConversations] = useState<Conversation[]>(conversations);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  // Get active chat
   const activeChat = conversationsList.find(chat => chat.id === activeChatId) || null;
 
   useEffect(() => {
@@ -34,10 +32,8 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
       return;
     }
     const fetchMessages = async () => {
-      setIsLoading(true);
       const history = await getConversationHistory(activeChatId);
       setMessages(history);
-      setIsLoading(false);
     }
     fetchMessages();
   }, [activeChatId]);
@@ -60,13 +56,19 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
       created_at: new Date().toISOString(),
     };
     setMessages(prev => [...prev, tempMessage]);
-    try{
+    try {
       const {conversationId} = await sendMessage(activeChatId, content);
+      
+      // Only runs for NEW conversations (first message only)
       if (!activeChatId) {
         setActiveChatId(conversationId);
         const updatedConversations = await getUserConversations(user.id);
         setConversations(updatedConversations);
+        
+        // Fire-and-forget: generate title in background
+        handleGenerateTitle(conversationId, content);
       }
+      
       const updatedMessages = await getConversationHistory(conversationId);
       setMessages(updatedMessages);
     } catch (error) {
@@ -74,6 +76,12 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
       console.error("Error sending message:", error);
     }
   }
+
+  const handleGenerateTitle = async (conversationId: string, firstMessage: string) => {
+    await generateTitleForConversation(conversationId, firstMessage);
+    const updatedConversations = await getUserConversations(user.id);
+    setConversations(updatedConversations);
+  };
   const handleNewChat = () => {
     setActiveChatId(null);
     setMessages([]);

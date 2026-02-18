@@ -2,7 +2,7 @@
 
 import { useState, useRef, KeyboardEvent } from "react";
 import { motion } from "motion/react";
-import { Send, Paperclip } from "lucide-react";
+import { Send } from "lucide-react";
 
 interface ChatInputProps {
   onSendMessage: (content: string) => void;
@@ -37,7 +37,6 @@ export default function ChatInput({ onSendMessage, disabled = false }: ChatInput
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
     
-    // Auto-resize
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 200)}px`;
@@ -56,15 +55,6 @@ export default function ChatInput({ onSendMessage, disabled = false }: ChatInput
           className="bg-white/70 dark:bg-slate-800/70 backdrop-blur-sm border border-gray-200 dark:border-slate-700 rounded-2xl transition-all overflow-hidden"
         >
           <div className="flex items-end gap-2 p-3">
-            {/* Attachment Button */}
-            <button
-              disabled={disabled}
-              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-              aria-label="Attach file"
-            >
-              <Paperclip className="w-5 h-5 text-gray-500 dark:text-gray-400" />
-            </button>
-
             {/* Text Input */}
             <textarea
               ref={textareaRef}

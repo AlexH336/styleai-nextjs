@@ -32,7 +32,6 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [isEditPreferencesModalOpen, setIsEditPreferencesModalOpen] = useState(false);
   const [isDeleteAccountModalOpen, setIsDeleteAccountModalOpen] = useState(false);
 
-  // Settings state
   const [language, setLanguage] = useState("English");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [notifications, setNotifications] = useState(true);

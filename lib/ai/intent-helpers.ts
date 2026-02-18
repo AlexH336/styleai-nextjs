@@ -22,9 +22,10 @@ export interface ColorMappingResult {
     };
 }
 
-export interface ProcessedIntent extends Omit<ExtractedIntent, 'colors' | 'maxPrice'> {
+export interface ProcessedIntent extends Omit<ExtractedIntent, 'colors'> {
     colorPalettes: string[];
     budgetRange: 'budget' | 'moderate' | 'premium' | 'luxury';
+    maxPrice?: number;  // Preserve maxPrice for filter passing
     metadata: {
         usedAI: boolean;
         ambiguousCount: number;
@@ -168,7 +169,6 @@ export async function decideColorMappingStrategy(
     intent: ExtractedIntent
 ): Promise<ColorMappingResult> {
     if (!colors || colors.length === 0) {
-        console.log("No colors provided for mapping.");
         return { colorPalettes: [], metadata: { usedAI: false, ambiguousCount: 0, unknownCount: 0 } };
     }
     const unambiguousPalettes: Set<string> = new Set<string>();
@@ -190,17 +190,15 @@ export async function decideColorMappingStrategy(
         unambiguousPalettes.add(matchingPalettes[0]);
     }
     if (matchingPalettes.length > 1) {
-        console.log(`Color "${color}" maps to multiple palettes, will use AI for disambiguation.`);
         ambiguousColors.push(color);
     }
     if (unknownColors.length === 0) {
-        console.log("All colors mapped via direct lookup:", Array.from(unambiguousPalettes));
+        // All colors mapped successfully
     }
 });
     const aiColors = [...unknownColors, ...ambiguousColors];
         if (aiColors.length === 0) {
         const mappedPalettes = Array.from(unambiguousPalettes);
-        console.log("Final mapped palettes (no AI needed):", mappedPalettes);
         return {
             colorPalettes: mappedPalettes,
             metadata: {
@@ -219,7 +217,6 @@ export async function decideColorMappingStrategy(
     const aiPalettes = extractPalettesFromMappings(aiMappings);
     const finalPalettesSet = new Set<string>([...unambiguousPalettes, ...aiPalettes]);
     const finalPalettes = Array.from(finalPalettesSet);
-    console.log("Final mapped palettes after AI processing:", finalPalettes);
     return {
         colorPalettes: finalPalettes,
         metadata: {
@@ -243,7 +240,9 @@ export async function processUserIntent(
         extractedIntent = await extractIntent(userQuery);
     } catch (error) {
         console.error("Error extracting intent:", error);
-        extractedIntent = {};
+        extractedIntent = {
+            intentType: 'general_chat'  // Safe fallback for errors
+        };
     }
     const mergedIntent = {...userPreferences, ...extractedIntent};
 
