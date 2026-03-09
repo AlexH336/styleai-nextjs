@@ -107,11 +107,12 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         productSource = 'exact_cache';
         console.log('✅ Exact cache hit for:', query);
         console.log('🔗 Cached product sample link:', products[0]?.link);
-    } else{
-        queryVector = await generateEmbedding(`Fashion search: ${query}${filters.price_max ? ` under $${filters.price_max}` : ''}`);
-        const { data: semanticHits, error: rpcError } = await supabase.rpc('match_search_cache', {
+    } else if (!filters.price_max){
+        queryVector = await generateEmbedding(`Fashion search: ${query}`);
+        const { data: semanticHits, error: rpcError } = await supabase.rpc('hybrid_search_rrf', {
             p_query_embedding: queryVector,
-            p_match_threshold: 0.70,  // Lowered to 70% for better semantic matching
+            p_query_text: query,
+            p_match_threshold: 0.70,
             p_match_count: 3
         });
         
@@ -137,6 +138,9 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
             console.log('✅ Using semantic cache for:', query);
             console.log('🔗 Semantic cached product sample link:', products[0]?.link);
         }
+    } else {
+        console.log('Strict price filter detected. Bypassing semantic cache.');
+        queryVector = await generateEmbedding(`Fashion search: ${query}`);
     }
 
     const queryIntent = await processUserIntent(query);

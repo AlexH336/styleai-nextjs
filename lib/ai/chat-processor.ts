@@ -1,13 +1,11 @@
 "use server";
-import { processUserIntent, ProcessedIntent } from '@/lib/ai/intent-helpers';
-import { searchProducts } from '@/lib/search/serp';
-import { createClient } from '@/utils/supabase/server';
+import { ProcessedIntent } from '@/lib/ai/intent-helpers';
 import openai from '@/lib/openai';
-import type { Message } from '@/app/chat/actions';
+import type { Message, Product } from '@/app/chat/actions';
 
 // TYPE DEFINITIONS
 export interface ProcessedMessage {
-    products: any[];
+    products: Product[];
     intent: ProcessedIntent;
     isFollowUp: boolean;
     refinementType?: 'price' | 'color' | 'style' | 'general';
@@ -35,86 +33,6 @@ export interface FollowUpDetection {
  * @param conversationHistory - Array of previous messages
  * @returns Processed message with products and metadata
  */
-export async function processUserMessage(
-    content: string,
-    conversationHistory: Message[]
-): Promise<ProcessedMessage> {
-    const supabase = await createClient();
-
-    const followUpData = await detectFollowUp(content, conversationHistory);
-    const searchQuery = followUpData.standaloneQuery || content;
-    
-    console.log('🔄 Follow-up detection:', {
-        isFollowUp: followUpData.isFollowUp,
-        refinementType: followUpData.refinementType,
-        original: content,
-        merged: searchQuery
-    });
-    
-    const intent = await processUserIntent(searchQuery);
-    
-    console.log('🎯 Intent extracted:', {
-        intentType: intent.intentType,
-        maxPrice: intent.maxPrice,
-        colorPalettes: intent.colorPalettes,
-        category: intent.category
-    });
-
-    const { data: { user }, error } = await supabase.auth.getUser();
-    const userId = user?.id;
-    if (error) {
-        console.error("Error fetching user:", error);
-    }
-
-    if (intent.intentType === 'style_advice') {
-        return {
-            products: [],
-            intent,
-            isFollowUp: followUpData.isFollowUp,
-            refinementType: followUpData.refinementType
-        }
-    }
-    if (intent.intentType === 'general_chat') {
-        return {
-            products: [],
-            intent,
-            isFollowUp: followUpData.isFollowUp,
-        }
-    }
-    
-    // Build filters from intent
-    const filters: Record<string, string> = {};
-    if (intent.maxPrice) {
-        filters.price_max = intent.maxPrice.toString();
-        console.log('💰 Applying price filter:', filters.price_max);
-    }
-    
-    const searchResults = await searchProducts({
-        query: searchQuery,
-        userId: userId,
-        filters: filters,
-        supabaseClient: supabase
-    });
-
-    if (searchResults && 'products' in searchResults && 'hasPreferences' in searchResults) {
-        const products = searchResults.products || [];
-        return {
-            products,
-            intent,
-            isFollowUp: followUpData.isFollowUp,
-            refinementType: followUpData.refinementType
-        };
-    }
-    const products = Array.isArray(searchResults) 
-        ? searchResults 
-        : (searchResults as any).products || [];
-    return {
-        products,
-        intent,
-        isFollowUp: followUpData.isFollowUp,
-        refinementType: followUpData.refinementType
-    };
-}
 
 
 export async function detectFollowUp(
@@ -125,14 +43,15 @@ export async function detectFollowUp(
     if (!previousMessages || previousMessages.length === 0) {
         return { isFollowUp: false };
     }
-
-    const previousUserMessages = previousMessages.filter(m => m.role === 'user');
-    const lastUserMessage = previousUserMessages[previousUserMessages.length - 1];
-
-    if (!lastUserMessage) return { isFollowUp: false };
+    const validHistory = previousMessages.filter(m => m.content !== currentMessage);
+    if (validHistory.length === 0) {
+        return { isFollowUp: false };
+    }
+    const recentHistory = validHistory.slice(-6); 
+    const conversationSnippet = recentHistory.map(m => `${m.role}: "${m.content}"`).join('\n');
 
     const prompt = `You are a search query optimizer for a fashion e-commerce system.
-        Previous search: "${lastUserMessage.content}"
+        Previous search: "${conversationSnippet}"
         Current message: "${currentMessage}"
 
         Task: Determine if this is a follow-up refinement, and create an optimal standalone query.
@@ -183,7 +102,7 @@ export async function detectFollowUp(
 
             return {
                 isFollowUp: true,
-                previousQuery: lastUserMessage.content,
+                previousQuery: conversationSnippet,
                 refinementType,
                 standaloneQuery: result.standaloneQuery
             };

@@ -230,6 +230,10 @@ export async function decideColorMappingStrategy(
 /**
  * Main orchestration function. Processes user query through all helpers.
  * Merges query intent with user preferences, with query taking priority.
+ * 
+ * CRITICAL: maxPrice is ONLY used from extractedIntent (current user message).
+ * DB profile budget should NEVER populate maxPrice (to prevent cache bypass).
+ * DB profile budget_range should only be used for budgetRange soft-scoring fallback.
  */
 export async function processUserIntent(
     userQuery: string,
@@ -241,10 +245,14 @@ export async function processUserIntent(
     } catch (error) {
         console.error("Error extracting intent:", error);
         extractedIntent = {
-            intentType: 'general_chat'  // Safe fallback for errors
+            intentType: 'general_chat'
         };
     }
+
+    const queryMaxPrice = extractedIntent.maxPrice;
     const mergedIntent = {...userPreferences, ...extractedIntent};
+    
+    mergedIntent.maxPrice = queryMaxPrice;
 
     const colorResult = await decideColorMappingStrategy(
         mergedIntent.colors,

@@ -2,14 +2,14 @@
 
 import { useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { type Message } from "@/app/chat/actions";
+import { type Message, type ChatMode } from "@/app/chat/actions";
 import MessageBubble from "./MessageBubble";
 import ChatInput from "./ChatInput";
 import { Sparkles } from "lucide-react";
 
 interface ChatWindowProps {
   messages: Message[];
-  onSendMessage: (content: string) => void;
+  onSendMessage: (content: string, mode?: ChatMode) => void;
   chatTitle?: string;
 }
 

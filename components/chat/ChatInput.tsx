@@ -3,20 +3,23 @@
 import { useState, useRef, KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { Send } from "lucide-react";
+import ToolSelector from "./ToolSelector";
+import type { ChatMode } from "@/app/chat/actions";
 
 interface ChatInputProps {
-  onSendMessage: (content: string) => void;
+  onSendMessage: (content: string, mode?: ChatMode) => void;
   disabled?: boolean;
 }
 
 export default function ChatInput({ onSendMessage, disabled = false }: ChatInputProps) {
   const [input, setInput] = useState("");
   const [isFocused, setIsFocused] = useState(false);
+  const [selectedTool, setSelectedTool] = useState<ChatMode | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSend = () => {
     if (input.trim() && !disabled) {
-      onSendMessage(input.trim());
+      onSendMessage(input.trim(), selectedTool || undefined);
       setInput("");
       
       // Reset textarea height
@@ -46,6 +49,11 @@ export default function ChatInput({ onSendMessage, disabled = false }: ChatInput
   return (
     <div className="border-t border-gray-200/50 dark:border-slate-700/50 bg-white/30 dark:bg-slate-900/30 backdrop-blur-xl p-4 md:p-6">
       <div className="max-w-3xl mx-auto">
+        {/* Tool selector (shows above input) */}
+        <div className="mb-3 flex items-center gap-2">
+          <ToolSelector selectedTool={selectedTool} onSelectTool={setSelectedTool} />
+        </div>
+
         <motion.div
           animate={{
             boxShadow: isFocused

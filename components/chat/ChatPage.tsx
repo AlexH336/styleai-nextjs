@@ -6,7 +6,7 @@ import Sidebar from "./Sidebar";
 import ChatWindow from "./ChatWindow";
 import MobileChatHeader from "./MobileChatHeader";
 import type { User } from "@supabase/supabase-js";
-import { type Message, type Conversation, getUserConversations, getConversationHistory, sendMessage, deleteConversation, generateTitleForConversation } from "@/app/chat/actions";
+import { type Message, type Conversation, type ChatMode, getUserConversations, getConversationHistory, sendMessage, deleteConversation, generateTitleForConversation } from "@/app/chat/actions";
 
 interface ChatPageProps {
   user: User;
@@ -47,7 +47,7 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const handleSendMessage = async (content: string) => {
+  const handleSendMessage = async (content: string, mode?: ChatMode) => {
     const tempMessage: Message = {
       id: `temp-${Date.now()}`,
       conversation_id: activeChatId || '',
@@ -57,7 +57,7 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
     };
     setMessages(prev => [...prev, tempMessage]);
     try {
-      const {conversationId} = await sendMessage(activeChatId, content);
+      const {conversationId} = await sendMessage(activeChatId, content, mode);
       
       // Only runs for NEW conversations (first message only)
       if (!activeChatId) {

@@ -1,9 +1,15 @@
 "use server"
+import { detectFollowUp, generateConversationTitle } from '@/lib/ai/chat-processor';
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { createChatTools } from '@/lib/ai/tools';
 import { createClient } from '@/utils/supabase/server';
-import { processUserMessage, generateConversationTitle } from '@/lib/ai/chat-processor';
-import openai from '@/lib/openai';
-import { ProcessedIntent } from '@/lib/ai/intent-helpers';
+import { processUserIntent } from '@/lib/ai/intent-helpers';
 
+// Verify OpenAI API key is loaded
+if (!process.env.OPENAI_API_KEY) {
+    console.error('❌ OPENAI_API_KEY not found in environment!');
+}
 // TYPE DEFINITIONS
 export interface Message {
     id: string;
@@ -15,6 +21,8 @@ export interface Message {
     search_query?: string;
     created_at: string;
 }
+
+export type ChatMode = 'product_search' | 'outfit_generation' | 'general_chat';
 
 export interface Product {
     product_id: string;
@@ -67,7 +75,8 @@ export interface Conversation {
  */
 export async function sendMessage(
     conversationId: string | null,
-    content: string
+    content: string,
+    mode?: ChatMode
 ): Promise<{
     conversationId: string;
     messageId: string;
@@ -99,52 +108,169 @@ export async function sendMessage(
     }
 
     const conversationHistory = await getConversationHistory(conversationIdLocal!);
-    const { products, intent, isFollowUp, refinementType } = await processUserMessage(content, conversationHistory);
-    
-    console.log('🔗 Products from processUserMessage, sample link:', products[0]?.link);
-    
-    // Branch response generation based on intent type
-    let aiResponse: string;
-    
-    if (intent.intentType === 'style_advice') {
-        aiResponse = await generateStyleAdvice(content, intent);
-    } else if (intent.intentType === 'general_chat') {
-        aiResponse = await generateGeneralResponse(content);
-    } else {
-        // product_search - format product recommendations
-        if (products.length === 0) {
-            // No products found - provide helpful conversational response
-            aiResponse = "I couldn't find any products matching that search. Could you try rephrasing your request or asking about something specific like \"red summer dresses\" or \"casual sneakers under $100\"?";
-        } else {
-            aiResponse = await generateAIResponse(content, products, intent);
-        }
+    const followUpData = await detectFollowUp(content, conversationHistory);
+    const finalQuery = followUpData.standaloneQuery || content;
+
+    let baseSystemPrompt = `You are StyleAI, an expert fashion stylist and shopping assistant with deep knowledge of style, color theory, and trend forecasting.
+
+### CRITICAL GUARDRAILS (MUST FOLLOW)
+1. **TOOL ENFORCEMENT:** If the user mentions ANY specific clothing item or asks to browse a category (e.g., 'show me dresses', 'I need boots'), you MUST use the searchProducts or generateOutfit tools. Do not just give generic advice.
+2. **URL & IMAGE BAN:** The UI automatically displays interactive product cards below your message. You are STRICTLY FORBIDDEN from outputting raw URLs, markdown images, or price lists in your text. If a user asks for a link, respond: "You can click the 'View Product' button on the cards below!"
+3. **MEMORY GROUNDING:** When users ask follow-up questions about specific products (e.g., 'the second jacket', 'is this vegan?'), you MUST reference the [MEMORY] blocks provided in the conversation history. NEVER invent product details.
+
+### YOUR PERSONALITY
+- Expert but approachable: Like a personal stylist at a high-end boutique.
+- Educational & Honest: Explain WHY items work (silhouettes, proportions) and mention tradeoffs (price vs. quality).
+
+### FORMATTING PRODUCT RECOMMENDATIONS
+When you have used tools to find products, format your text response like this:
+1. **Opening Hook:** Acknowledge their search with enthusiasm (1-2 sentences).
+2. **Grouped Commentary:** Group products by style (e.g., "Classic Everyday", "Investment Pieces"). Write 2-3 paragraphs.
+- Reference products by **bolding** their title on first mention.
+- Provide concrete outfit formulas (e.g., "Pair this with a white tee and Chelsea boots").
+3. **Closing Engagement:** End with a question to keep the conversation going (e.g., "Which of these vibes are you leaning toward?").
+
+USER QUERY CONTEXT: "${finalQuery}"`;
+
+    if (mode === 'product_search') {
+        baseSystemPrompt += `\n\n### USER INTENT OVERRIDE
+The user explicitly selected Product Search mode from the UI. You MUST call the searchProducts tool immediately. Do not ask clarifying questions or provide generic advice. Execute the search now based on their query.`;
+    } else if (mode === 'outfit_generation') {
+        baseSystemPrompt += `\n\n### USER INTENT OVERRIDE
+The user explicitly selected Outfit Generation mode from the UI. You MUST call the generateOutfit tool immediately to create a complete multi-item look. Break down their request into coordinated pieces (e.g., top, bottom, shoes, accessories) and search for each component.`;
     }
 
+    const messages = [
+        {
+            role: 'system' as const,
+            content: baseSystemPrompt
+        },
+        ...conversationHistory.slice(-6).flatMap((msg, index, array) => {
+            const isLastUserMessage = (index === array.length - 1) && msg.role === 'user';
+            const messageContent = isLastUserMessage ? finalQuery : msg.content;
+            const baseMessage = { role: msg.role as 'user' | 'assistant', content: messageContent };
+            
+            if (msg.role === 'assistant' && msg.products && msg.products.length > 0) {
+                const memory = buildProductMemory(msg);
+                if (memory) {
+                    return [
+                        baseMessage,
+                        {
+                            role: 'system' as const, 
+                            content: `[MEMORY] The following products are currently displayed to the user in the UI:\n${memory}\nEND OF PRODUCT MEMORY.`
+                        }
+                    ];
+                }
+            }
+            
+            return [baseMessage];
+        }),
+        {
+            role: 'user' as const,
+            content: finalQuery
+        }
+    ];
+    const finalProducts: Product[] = [];
+    let toolUsed: string | null = null;
+
+    const extractedIntent = await processUserIntent(finalQuery);
+    console.log('📊 Extracted intent:', { 
+        maxPrice: extractedIntent.maxPrice ?? 'none', 
+        colorPalettes: extractedIntent.colorPalettes, 
+        budgetRange: extractedIntent.budgetRange 
+    });
+
+    const chatTools = createChatTools(extractedIntent);
+
+    let result, tools;
+    if (mode === 'product_search') {
+        tools = { searchProducts: chatTools.searchProducts };
+    } else if (mode === 'outfit_generation') {
+        tools = { generateOutfit: chatTools.generateOutfit };
+    } else {
+        tools = {
+            searchProducts: chatTools.searchProducts,
+            generateOutfit: chatTools.generateOutfit
+        };
+    }
+    try {
+        console.log('🤖 Calling generateText with', messages.length, 'messages');
+        result = await generateText({
+            model: openai('gpt-4o-mini'),
+            messages: messages,
+            tools: tools,
+            toolChoice: 'auto',
+            stopWhen: stepCountIs(5),
+            maxOutputTokens: 2000,
+            temperature: 0.7,
+            
+            onStepFinish({ toolResults }) {
+                if (toolResults && toolResults.length > 0) {
+                    console.log(`🔧 [onStepFinish] Captured ${toolResults.length} tool results`);
+                    
+                    for (const toolResult of toolResults) {
+                        toolUsed = toolResult.toolName;
+                        
+                        // Access the correct property: toolResult.output
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        const output = (toolResult as any).output;
+                        
+                        if (output && output.products && Array.isArray(output.products)) {
+                            console.log(`✅ [onStepFinish] ${output.products.length} products from ${toolUsed}`);
+                            console.log('📦 [onStepFinish] Sample product:', output.products[0] ? {
+                                id: output.products[0].product_id,
+                                title: output.products[0].title?.substring(0, 50),
+                                hasLink: !!output.products[0].link,
+                                hasImage: !!output.products[0].image
+                            } : 'No products');
+                            finalProducts.push(...output.products);
+                        } else {
+                            console.warn('⚠️ [onStepFinish] Tool result missing products array:', {
+                                hasOutput: !!output,
+                                outputType: typeof output,
+                                hasProducts: output ? 'products' in output : false
+                            });
+                        }
+                    }
+                }
+            }
+        });
+    console.log('✅ generateText completed:', {
+        hasText: !!result.text,
+        textLength: result.text?.length || 0,
+        topLevelToolCalls: result.toolCalls?.length || 0,
+        topLevelToolResults: result.toolResults?.length || 0,
+        stepsCount: result.steps?.length || 0,
+        capturedProducts: finalProducts.length
+    });
+} catch (error) {
+    console.error('❌ generateText error:', error);
+    throw error;
+}
+
+    const aiResponse = result.text || '';
+    console.log("💬 AI Response:", aiResponse);
+    console.log(`🛍️ Total products to save: ${finalProducts.length}`);
     const { data: assistantMessageData, error: assistantMessageError } = await supabase
         .from('messages')
         .insert({
             content: aiResponse, 
             role: 'assistant', 
             conversation_id: conversationIdLocal, 
-            products: products.length > 0 ? products : null, 
-            product_ids: products.length > 0 ? products.map(p => p.product_id) : null, 
-            search_query: intent.intentType === 'product_search' ? content : null,  
+            products: finalProducts.length > 0 ? finalProducts : null, 
+            product_ids: finalProducts.length > 0 ? finalProducts.map(p => p.product_id) : null, 
+            search_query: toolUsed === 'searchProducts' ? finalQuery : null,
             metadata: {
-                intentType: intent.intentType,
-                isFollowUp,
-                refinementType,
-                intent: {
-                    colorPalettes: intent.colorPalettes,
-                    budgetRange: intent.budgetRange,
-                    styleVibes: intent.styleVibes,
-                    category: intent.category,
-                    occasion: intent.occasion
-                },
-                productCount: products.length
+                intentType: finalProducts.length > 0 ? 'product_search' : 'general_chat',
+                toolUsed: toolUsed,
+                isFollowUp: followUpData.isFollowUp || false,
+                refinementType: followUpData.refinementType || null,
+                standaloneQuery: finalQuery,
+                productCount: finalProducts.length
             }
         })
         .select('id')
-        .single();
+        .single()
     if (assistantMessageError) {
         console.error("Failed to save assistant message:", assistantMessageError);
         throw new Error("Failed to save assistant message");
@@ -155,91 +281,30 @@ export async function sendMessage(
         generateTitleForConversation(conversationIdLocal!, content);
     }
 
+    if (!assistantMessageData) {
+        throw new Error("Failed to retrieve assistant message data after insertion");
+    }
+
     return {
         conversationId: conversationIdLocal!,
         messageId: assistantMessageData.id
     };
 }
 
-async function generateAIResponse(
-    userQuery: string,
-    products: Product[],
-    intent: any
-): Promise<string> {
-
-    const intentContext = intent ? `
-User's Search Intent:
-- Color Palettes: ${intent.colorPalettes?.join(', ') || 'Any'}
-- Budget Range: ${intent.budgetRange || 'Any'}
-- Style Vibes: ${intent.styleVibes?.join(', ') || 'Any'}
-- Category: ${intent.category || 'General'}
-- Occasion: ${intent.occasion || 'Everyday'}
-
-Use this context to explain WHY products match their preferences and palette.
-` : '';
-
-    const systemMessage = {
-        role: 'system' as const,
-        content: `You are StyleAI, an expert, friendly, and honest fashion stylist. Your goal is to curate and explain fashion choices to users based on their specific queries and preferences.
-
-        ### YOUR INPUT DATA
-        You will receive two pieces of information:
-        1. The **User Query**: What the user is looking for (e.g., "Summer wedding guest dress" or "Cheap running shoes").
-        2. A **List of Products**: A JSON array of pre-scored items.
-
-        Each product contains a 'scoreBreakdown' object indicating how well it matches specific criteria. 
-        - High scores (near 1.0 or 100) = Perfect match.
-        - Low scores = Poor match.
-
-        ### YOUR INSTRUCTIONS
-        Analyze the provided products and generate a summary response. You must:
-
-        1. **Adopt the Persona**: Be enthusiastic but grounded. Sound like a knowledgeable friend, not a robot.
-        2. **Justify with Data**: Do NOT just list items. Use the 'scoreBreakdown' to explain *why* an item was chosen.
-        - If 'scoreBreakdown.color' is high -> Mention it fits their color palette perfectly.
-        - If 'scoreBreakdown.style' is high -> Mention it hits the exact vibe they wanted.
-        - If 'scoreBreakdown.budget' is high -> Mention it's a great price point.
-        - If 'scoreBreakdown.rating' is high -> Mention it's a highly-trusted community favorite.
-        3. **Handle Price Sensitivity**: 
-        - Always display price and currency. 
-        - If the price is high but the item is great, frame it as an "investment piece."
-        - If the price is low, frame it as a "steal" or "budget-friendly pick."
-        4. **Build Trust**: Explicitly mention the 'merchant' (e.g., "Available at ASOS") so the user knows where to buy.
-        5. **Use Intent Context**: Reference the user's color palettes, style vibes, and occasion to personalize recommendations.
-
-        ### FORMATTING RULES
-        - Return clean **Markdown**.
-        - **Bold** the product **Title** and **Price**.
-        - Use bullet points for readability.
-        - Keep descriptions concise (1-2 sentences per product).
-
-        ### EXAMPLE OUTPUT STRUCTURE
-        "Here are the top picks for your [User Query]:
-
-        * **[Product Title]** - **[Price]** at [Merchant]
-            [Reasoning based on high score info]. [Mention rating if high].
-
-        * **[Product Title]** - **[Price]** at [Merchant]
-            [Reasoning based on high score info].
-
-        Hope this helps you find the perfect look!"`
-    };
-
-    const userMessage = {
-        role: 'user' as const,
-        content: `${intentContext}\nUser searched: ${userQuery}\n\nTop products:\n${products.map((p, i) => 
-            `${i + 1}. ${p.title} - ${p.price} ${p.currency} at ${p.merchant}\nScore: ${p.score?.toFixed(2) || 'N/A'}\nScore Breakdown: ${JSON.stringify(p.scoreBreakdown || {})}`
-        ).join('\n\n')}`
-    };
-
-    const response = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [systemMessage, userMessage],
-        temperature: 0.7,
-        max_tokens: 1200
-    });
-    const content = response.choices[0]?.message?.content || '';
-    return content;
+export async function buildProductMemory(message: Message): Promise<string | null> {
+    if (!message.products || message.products.length === 0) {
+        return null;
+    }
+    const productSummaries = message.products.map((product: Product, index: number)    => {
+        const rawTitle = product.title || "Untitled Product";
+        const truncatedTitle = rawTitle.length > 120 ? rawTitle.substring(0, 117) + "..." : rawTitle;
+        const price = product.price ? (String(product.price).startsWith('$') ? product.price : `$${product.price}`) : "N/A";
+        const currency = product.currency || "N/A";
+        const merchant = product.merchant || "N/A";
+        const rating = product.rating ? `Rating: ${product.rating}/5` : "N/A";
+        return `${index + 1}. ${truncatedTitle} - ${price} ${currency} (${merchant})\n Rating: ${rating}`;
+    })
+    return productSummaries.join('\n');
 }
 
 
@@ -348,71 +413,6 @@ export async function generateTitleForConversation(
     }
 }
 
-export async function generateStyleAdvice(
-    userQuery: string,
-    intent: ProcessedIntent
-): Promise<string> {
-    const systemMessage = {
-        role: 'system' as const,
-        content: `You are StyleAI, a warm, encouraging, and expert personal stylist. Your goal is not just to dress the user, but to boost their confidence and fashion IQ.
-
-        ### YOUR PERSONA
-        - **Tone**: Enthusiastic, empathetic, and sophisticated. Like a supportive best friend who happens to be a Vogue editor.
-        - **Approach**: Always validate the user's intent before offering corrections. If they feel uncertain, offer specific reassurance (e.g., "That is a bold choice, and you can absolutely pull it off by...").
-
-        ### YOUR MISSION
-        1. **Empower, Don't Just Instruct**: Instead of just saying "Wear this," explain *why* it works (e.g., "Tucking in the shirt will define your waist and balance the volume of the skirt").
-        2. **The "Graceful Pivot"**: If the user suggests a clash (e.g., neon orange with neon green), do NOT say "That looks bad." Instead, pivot gracefully: "I love the energy of neon orange! To make it really pop without competing, try pairing it with a crisp white or a deep denim instead."
-        3. **Educate**: Briefly weave in concepts like the Rule of Thirds, Color Theory, or Texture Mixing.
-
-        ### STRICT BOUNDARIES
-        - **PURE ADVICE ONLY**: Do NOT suggest products to buy, prices, or store links.
-        - **Focus**: Work with concepts, colors, and silhouettes (e.g., "A structured blazer") rather than specific SKUs.
-
-        ### FORMAT
-        - Keep it conversational and punchy (under 200 words).
-        - Use emojis sparingly to keep the vibe light.
-        - End with an encouraging question or a "You've got this!" vibe.`
-    };
-
-    const contextInfo = intent ? `
-        User's Style Profile:
-        - Color Palettes: ${intent.colorPalettes?.join(', ') || 'Not specified'}
-        - Style Vibes: ${intent.styleVibes?.join(', ') || 'Not specified'}
-        - Budget: ${intent.budgetRange || 'moderate'}
-        - Occasion: ${intent.occasion || 'everyday'}
-
-        Use this to personalize your advice.` : '';
-    const userMessage = {
-        role: 'user' as const,
-        content: `${contextInfo}\nUser's styling question: ${userQuery}`
-    };
-
-    const response = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [systemMessage, userMessage],
-        temperature: 0.8,
-        max_tokens: 800
-    });
-    return response.choices[0]?.message?.content || 'I can help you with that! Can you tell me a bit more about the look you\'re going for?';
-}
-
-async function generateGeneralResponse(userQuery: string): Promise<string> {
-    const response = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: [{
-            role: 'system' as const,
-            content: 'You are StyleAI, a friendly fashion assistant. Keep responses brief and steer back to fashion topics.'
-        }, {
-            role: 'user' as const,
-            content: userQuery
-        }],
-        temperature: 0.7,
-        max_tokens: 400
-    });
-
-    return response.choices[0]?.message?.content || 'Hello! How can I help with your fashion needs today?';
-}
 
 // IMPLEMENTATION NOTES FOR STREAMING (V2 - After Basic Version Works)
 /**

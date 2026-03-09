@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { type Message } from "@/app/chat/actions";
 import { Sparkles, User, Copy } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import ProductCard from "./ProductCard";
 
@@ -16,10 +16,6 @@ export default function MessageBubble({ message }: MessageBubbleProps) {
   const isAI = message.role === "assistant";
   const [isCopied, setIsCopied] = useState(false);
   const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(message.content);

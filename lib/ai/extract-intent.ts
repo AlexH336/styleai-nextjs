@@ -2,7 +2,7 @@ import openai from '@/lib/openai';
 
 // TypeScript interface (for type safety in our code)
 export interface ExtractedIntent {
-    intentType: 'product_search' | 'style_advice' | 'general_chat';
+    intentType?: 'product_search' | 'style_advice' | 'general_chat';
     colors?: string[];              
     styleVibes?: string[];          
     category?: string;              
