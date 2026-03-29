@@ -6,10 +6,7 @@ import { createChatTools } from '@/lib/ai/tools';
 import { createClient } from '@/utils/supabase/server';
 import { processUserIntent } from '@/lib/ai/intent-helpers';
 
-// Verify OpenAI API key is loaded
-if (!process.env.OPENAI_API_KEY) {
-    console.error('❌ OPENAI_API_KEY not found in environment!');
-}
+
 // TYPE DEFINITIONS
 export interface Message {
     id: string;
@@ -180,7 +177,7 @@ The user explicitly selected Outfit Generation mode from the UI. You MUST call t
         budgetRange: extractedIntent.budgetRange 
     });
 
-    const chatTools = createChatTools(extractedIntent);
+    const chatTools = createChatTools(user.id);
 
     let result, tools;
     if (mode === 'product_search') {

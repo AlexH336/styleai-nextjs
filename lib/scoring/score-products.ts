@@ -7,7 +7,8 @@ import { SCORING_WEIGHTS, BUDGET_RANGES } from './config';
 interface Product {
     product_id: string;
     title: string;
-    price: string;     // "$24.99" from SerpAPI
+    price: string;     // "$24.99" from SerpAPI (for display)
+    extracted_price?: number;  // 24.99 - numeric value (for logic)
     currency: string;  // "USD"
     link: string;      // Product URL
     image: string;     // Thumbnail URL
@@ -19,10 +20,12 @@ interface Product {
 }
 
 interface UserPreferences {
-    color_palettes: string[]; // e.g. ['warm', 'neutral']
-    style_vibes: string[];    // e.g. ['minimal', 'boho']
+    color_palettes: string[];
+    style_vibes: string[]; 
     budget_range: 'budget' | 'moderate' | 'premium' | 'luxury';
-    preferred_merchants?: string[]; // e.g. ['Nike', 'Adidas']
+    preferred_merchants?: string[]; 
+    preference_embedding?: number[]; 
+    onboarding_status?: 'completed' | 'skipped' | 'not_started';
 }
 
 interface ScoredProduct extends Product {
@@ -39,11 +42,22 @@ interface ScoredProduct extends Product {
 
 export async function scoreProducts(
     products: Product[],
-    userPrefs: UserPreferences
+    userPrefs: UserPreferences,
+    query?: string,
+    maxPrice?: number
 ): Promise<ScoredProduct[]> {
 
-    const profileText = createUserProfileText(userPrefs);
-    const userProfileEmbedding = await generateEmbedding(profileText);
+    let semanticEmbedding: number[] | null = null;
+
+    if (query) {
+        semanticEmbedding = await generateEmbedding(query);
+    } else if (userPrefs.preference_embedding) {
+        semanticEmbedding = userPrefs.preference_embedding; // Use precomputed user preferences embedding if available from DB
+    } else if (userPrefs.onboarding_status === 'completed') {
+        const profileText = createUserProfileText(userPrefs);
+        semanticEmbedding = await generateEmbedding(profileText);
+    }
+
 
     const scored = products.map(product => {
         let score = 0;
@@ -55,8 +69,8 @@ export async function scoreProducts(
             merchant: 0,
             title_embedding: 0,
         };
-        //clean and parse to float
-        const priceNum = parseFloat(product.price.replace(/[^0-9.]/g, ''));
+        // Use extracted_price from SerpAPI (already numeric) with fallback to parsing
+        const priceNum = product.extracted_price ?? parseFloat(product.price.replace(/[$,]/g, ''));
         
         // calculating each scoring 
         // color match
@@ -69,13 +83,10 @@ export async function scoreProducts(
             scoreBreakdown.style += SCORING_WEIGHTS.STYLE_VIBES_MATCH;
         }
         // budget match
-        const budget = BUDGET_RANGES[userPrefs.budget_range];
-        if (priceNum >= budget.min && priceNum <= budget.max) {
+        const budget = maxPrice ? maxPrice : BUDGET_RANGES[userPrefs.budget_range].max;
+        if ( !isNaN(priceNum) && priceNum <= budget) {
             score += SCORING_WEIGHTS.BUDGET_EXACT_MATCH;
             scoreBreakdown.budget += SCORING_WEIGHTS.BUDGET_EXACT_MATCH;
-        } else if (priceNum < budget.min) {
-            score += SCORING_WEIGHTS.BUDGET_BELOW;
-            scoreBreakdown.budget += SCORING_WEIGHTS.BUDGET_BELOW;
         }
         // rating
         if (product.rating) {
@@ -98,8 +109,8 @@ export async function scoreProducts(
                 scoreBreakdown.merchant += SCORING_WEIGHTS.PREFERRED_MERCHANT;
             }
         }
-        if (product.title_embedding && userProfileEmbedding) {
-            const similarity = cosineSimilarity(product.title_embedding, userProfileEmbedding);
+        if (product.title_embedding && semanticEmbedding) {
+            const similarity = cosineSimilarity(product.title_embedding, semanticEmbedding);
             const semanticScore = similarity * SCORING_WEIGHTS.SEMANTIC_MATCH;
             score += semanticScore;
             scoreBreakdown.title_embedding += semanticScore;

@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
+import type { UIMessage } from 'ai';
+import { useState, useEffect, useRef, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import Sidebar from "./Sidebar";
 import ChatWindow from "./ChatWindow";
 import MobileChatHeader from "./MobileChatHeader";
 import type { User } from "@supabase/supabase-js";
-import { type Message, type Conversation, type ChatMode, getUserConversations, getConversationHistory, sendMessage, deleteConversation, generateTitleForConversation } from "@/app/chat/actions";
+import { type Conversation, type ChatMode, getUserConversations, getConversationHistory, deleteConversation } from "@/app/chat/actions";
 
 interface ChatPageProps {
   user: User;
@@ -15,28 +18,70 @@ interface ChatPageProps {
 
 export default function ChatPage({ user, conversations }: ChatPageProps) {
 
-
-  // Currently active chat ID
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
-  // Sidebar collapsed state (for mobile)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  // Mobile sidebar visibility
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [conversationsList, setConversations] = useState<Conversation[]>(conversations);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedTool, setSelectedTool] = useState<ChatMode | null>(null);
+  const [input, setInput] = useState('');
+
   const activeChat = conversationsList.find(chat => chat.id === activeChatId) || null;
+
+  const activeChatIdRef = useRef<string | null>(null);
+  const selectedToolRef = useRef<ChatMode | null>(null);
+  useEffect(() => { activeChatIdRef.current = activeChatId; }, [activeChatId]);
+  useEffect(() => { selectedToolRef.current = selectedTool; }, [selectedTool]);
+
+  const transport = useMemo(() => new DefaultChatTransport({
+    body: () => ({
+      conversationId: activeChatIdRef.current,
+      mode: selectedToolRef.current ?? 'general_chat',
+    }),
+    fetch: async (url: RequestInfo | URL, opts?: RequestInit) => {
+      const response = await window.fetch(url, opts);
+      const newId = response.headers.get('X-Conversation-Id');
+      if (newId && !activeChatIdRef.current) setActiveChatId(newId);
+      return response;
+    },
+  }), []);
+
+  const { messages, setMessages, sendMessage, status } = useChat({
+    transport,
+    onFinish: async () => {
+      const updatedConversations = await getUserConversations(user.id);
+      setConversations(updatedConversations);
+    },
+  });
+
+  const isLoading = status === 'submitted' || status === 'streaming';
 
   useEffect(() => {
     if (!activeChatId) {
-      setMessages([])
+      setMessages([]);
       return;
     }
     const fetchMessages = async () => {
       const history = await getConversationHistory(activeChatId);
-      setMessages(history);
-    }
+        console.log('[HISTORY]', JSON.stringify(history.map(m => ({
+    role: m.role,
+    hasProducts: !!m.products,
+    productCount: m.products?.length ?? 0
+  })), null, 2));
+      const uiMessages: UIMessage[] = history.map(msg => ({
+        id: msg.id,
+        role: msg.role as 'user' | 'assistant',
+        parts: (msg.products && msg.products.length > 0
+          ? [
+              { type: 'text', text: msg.content },
+              { type: 'tool-searchProducts', toolCallId: `history-${msg.id}`, state: 'output-available', output: { products: msg.products } }
+            ]
+          : [{ type: 'text', text: msg.content }]
+      ) as UIMessage['parts']
+      }));
+      setMessages(uiMessages);
+    };
     fetchMessages();
-  }, [activeChatId]);
+  }, [activeChatId, setMessages]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -47,49 +92,23 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const handleSendMessage = async (content: string, mode?: ChatMode) => {
-    const tempMessage: Message = {
-      id: `temp-${Date.now()}`,
-      conversation_id: activeChatId || '',
-      role: "user",
-      content,
-      created_at: new Date().toISOString(),
-    };
-    setMessages(prev => [...prev, tempMessage]);
-    try {
-      const {conversationId} = await sendMessage(activeChatId, content, mode);
-      
-      // Only runs for NEW conversations (first message only)
-      if (!activeChatId) {
-        setActiveChatId(conversationId);
-        const updatedConversations = await getUserConversations(user.id);
-        setConversations(updatedConversations);
-        
-        // Fire-and-forget: generate title in background
-        handleGenerateTitle(conversationId, content);
-      }
-      
-      const updatedMessages = await getConversationHistory(conversationId);
-      setMessages(updatedMessages);
-    } catch (error) {
-      setMessages(prev => prev.filter(m => m.id !== tempMessage.id));
-      console.error("Error sending message:", error);
+  const handleSendMessage = (content: string, mode?: ChatMode) => {
+    if (mode) {
+      setSelectedTool(mode);
+      selectedToolRef.current = mode;
     }
-  }
-
-  const handleGenerateTitle = async (conversationId: string, firstMessage: string) => {
-    await generateTitleForConversation(conversationId, firstMessage);
-    const updatedConversations = await getUserConversations(user.id);
-    setConversations(updatedConversations);
+    sendMessage({ text: content });
+    setInput('');
   };
+
   const handleNewChat = () => {
     setActiveChatId(null);
     setMessages([]);
-  }
+  };
 
   const handleSelectChat = (chatId: string) => {
     setActiveChatId(chatId);
-  }
+  };
 
   const handleDeleteChat = async (chatId: string) => {
     try {
@@ -102,7 +121,7 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
     } catch (error) {
       console.error("Error deleting conversation:", error);
     }
-  }
+  };
 
   return (
     <div className="flex h-screen bg-linear-to-br from-slate-50 via-cyan-50/30 to-blue-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950/50 overflow-hidden">
@@ -184,6 +203,7 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
           messages={messages}
           onSendMessage={handleSendMessage}
           chatTitle={activeChat?.title || "New Chat"}
+          isLoading={isLoading}
         />
       </div>
     </div>

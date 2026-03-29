@@ -7,6 +7,7 @@ import UserProfile from "./UserProfile";
 import { useTheme } from "../ThemeProvider";
 import { useState, useEffect } from "react";
 import type { User } from "@supabase/supabase-js";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -110,28 +111,32 @@ export default function Sidebar({
       </div>
 
       {/* Chat History */}
-      <div className="flex-1 overflow-y-auto px-3 space-y-4">
-        {Object.entries(groupedConversations).map(([group, groupConversations]) => (
-          <div key={group}>
-            {!isCollapsed && (
-              <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 mb-2">
-                {group}
-              </h3>
-            )}
-            <div className="space-y-1">
-              {groupConversations.map((conversation) => (
-                <ChatHistoryItem
-                  key={conversation.id}
-                  conversation={conversation}
-                  isActive={conversation.id === activeChatId}
-                  isCollapsed={isCollapsed}
-                  onSelect={() => onSelectChat(conversation.id)}
-                  onDelete={() => onDeleteChat(conversation.id)}
-                />
-              ))}
-            </div>
+      <div className="flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
+          <div className="px-3 space-y-4 py-1">
+            {Object.entries(groupedConversations).map(([group, groupConversations]) => (
+              <div key={group}>
+                {!isCollapsed && (
+                  <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 mb-2">
+                    {group}
+                  </h3>
+                )}
+                <div className="space-y-1">
+                  {groupConversations.map((conversation) => (
+                    <ChatHistoryItem
+                      key={conversation.id}
+                      conversation={conversation}
+                      isActive={conversation.id === activeChatId}
+                      isCollapsed={isCollapsed}
+                      onSelect={() => onSelectChat(conversation.id)}
+                      onDelete={() => onDeleteChat(conversation.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
+        </ScrollArea>
       </div>
 
       {/* User Profile */}

@@ -1,5 +1,5 @@
 import { createClient } from "@/utils/supabase/server";
-import { generateEmbedding } from "../ai/embedding";
+import { createBatchEmbeddings, generateEmbedding } from "../ai/embedding";
 import { generateHash } from "@/lib/utils";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreProducts } from "@/lib/scoring/score-products";
@@ -26,6 +26,7 @@ interface RawProduct {
         reviews?: number;
         old_price?: string;
         extracted_old_price?: number;
+        extracted_price?: number;
         tag?: string;
         extensions?: string[];
         title_embedding?: number[];
@@ -35,6 +36,7 @@ interface CleanProduct{
     product_id: string;
     title: string;
     price: string;
+    extracted_price?: number;
     currency: string;
     link: string;
     image: string;
@@ -62,31 +64,14 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
     if (userId) {
         const { data, error } = await supabase
             .from('users')
-            .select('daily_search_count, last_search_reset, preferred_merchants, budget_range, color_palettes, style_vibes, gender')
+            .select('preferred_merchants, budget_range, color_palettes, style_vibes, gender')
             .eq('id', userId)
             .single();
 
         if (error) {
             console.error("Failed to fetch user data:", error);
-            // Continue without user preferences (guest mode)
         } else {
             userData = data;
-        }
-    }
-
-    if (userId && userData){
-        const resetNeeded = Date.now() - new Date(userData.last_search_reset).getTime();
-        if (resetNeeded > 30 * 24 * 60 * 60 * 1000) {
-            const { error: resetError } = await supabase
-            .from('users')
-            .update({ daily_search_count: 0, last_search_reset: new Date().toISOString() })
-            .eq('id', userId);
-            if (resetError) {
-                console.error("Failed to reset search count:", resetError);
-            }
-        }
-        if (userData.daily_search_count >= 15) {
-            throw new Error("Monthly search limit reached. Please upgrade your plan or wait until the next month.");
         }
     }
 
@@ -143,7 +128,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         queryVector = await generateEmbedding(`Fashion search: ${query}`);
     }
 
-    const queryIntent = await processUserIntent(query);
     const params = new URLSearchParams({
         engine: `google_shopping`,
         q: query,
@@ -152,17 +136,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         gl: 'us',
         hl: 'en',
     });
-
-    if ( userId && userData ) {
-        const { error: incrementError } = await supabase
-        .from('users')
-        .update({ daily_search_count: userData.daily_search_count + 1 })
-        .eq('id', userId);
-        
-        if (incrementError) {
-            console.error("Failed to increment search count:", incrementError);
-        }
-    }
 
     if ( filters.price_max ) {
         params.append('tbs', `mr:1,price:1,ppr_max:${filters.price_max}`);
@@ -177,6 +150,7 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
             product_id: item.product_id,
             title: item.title,
             price: item.price,
+            extracted_price: item.extracted_price,
             currency: item.currency || 'USD',
             link: item.link || item.product_link || '#',
             image: item.thumbnail,
@@ -209,46 +183,32 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         });
     }
     let filteredData = merchantFilter(products, blockedMerchants);
+
+    if (filters.price_max) {
+        const maxBudget = parseFloat(filters.price_max);
+        filteredData = filteredData.filter(product => {
+            if (product.extracted_price) {
+                return product.extracted_price <= maxBudget;
+            }
+    });
+}
+
     console.log('🔗 After merchant filter, sample link:', filteredData[0]?.link);
 
     if (productSource === 'api' && filteredData.length > 0) {
-        console.log(`Generating embeddings for ${filteredData.length} filtered products...`);
-        const productsWithEmbeddings = await Promise.all(
-            filteredData.map(async (product) => ({
-                ...product,
-                title_embedding: await generateEmbedding(product.title)
-            }))
-        );
-        filteredData = productsWithEmbeddings;
-        console.log(`Generated embeddings for ${filteredData.length} products`);
-        console.log('🔗 After embeddings, sample link:', filteredData[0]?.link);
-    }
-
-    let scoredProducts: CleanProduct[] | Array<CleanProduct & { score: number; scoreBreakdown: { color: number; style: number; budget: number; rating: number; merchant: number; } }> = filteredData;
-    let hasPreferences = false;
-    
-    if (userId && userData){
-        hasPreferences = !!(
-            userData.color_palettes?.length || 
-            userData.style_vibes?.length || 
-            userData.budget_range
-        );
-        
-        console.log('🎯 Scoring', filteredData.length, 'products with user preferences...');
-        scoredProducts = await scoreProducts(filteredData, {
-            color_palettes: queryIntent.colorPalettes.length > 0 ? queryIntent.colorPalettes : (userData.color_palettes || []),
-            style_vibes: queryIntent.styleVibes || userData.style_vibes || [],
-            budget_range: queryIntent.budgetRange || userData.budget_range || 'moderate',
-            preferred_merchants: userData.preferred_merchants || [],
-        });
-        console.log('🔗 After scoring, sample link:', scoredProducts[0]?.link);
+        console.log(`Generating batch embeddings for ${filteredData.length} filtered products...`);
+        const titles = filteredData.map(product => product.title);
+        const embeddings = await createBatchEmbeddings(titles);
+        filteredData = filteredData.map((product, index) => ({
+            ...product,
+            title_embedding: embeddings[index]
+        }));
+        console.log(`[SUCCESS] Generated ${embeddings.length} embeddings in batch`);
     }
     
-    const finalResults = userId ? scoredProducts.slice(0, 5) : filteredData.slice(0, 10);
+    const finalResults = filteredData.slice(0, 10);
     console.log('🔗 Final results, sample link:', finalResults[0]?.link);
 
-
-    
     // save results to cache
     if (finalResults.length > 0 && productSource === 'api') {
         console.log('💾 Caching', filteredData.length, 'raw products');
@@ -270,7 +230,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
     // Return results with metadata
     return {
         products: finalResults,
-        hasPreferences,
         totalResults: filteredData.length
-    };
+        };
 }
