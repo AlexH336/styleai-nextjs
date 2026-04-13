@@ -1,193 +1,227 @@
 # StyleAI
 
-AI-powered fashion shopping assistant that aggregates product data from retailers and provides intelligent outfit recommendations with natural language search.
+An AI-powered fashion shopping assistant built with Next.js 15 and the Vercel AI SDK. Users describe what they're looking for in natural language; the system searches live product data, scores results against personal style preferences, and streams back curated recommendations with interactive product cards.
+
+---
 
 ## Overview
 
-StyleAI eliminates the friction of online fashion shopping by aggregating product data (price, size, color, availability, sales, delivery time) from multiple retailers and providing intelligent recommendations through natural language queries.
+StyleAI connects a conversational AI layer (GPT-4o-mini) to a real-time product search pipeline (SerpAPI / Google Shopping). Rather than a generic chatbot, every product recommendation is passed through a deterministic scoring engine that ranks results by lifestyle relevance, rating, and semantic similarity to the user's preference profile. User interactions (likes, dislikes, clicks) continuously refine that profile via an EMA (Exponential Moving Average) update to a learned preference vector stored in the database.
 
-**Core concept:**
-- Aggregate real-time product data from fashion retailers (price, size, color, material, sale status, delivery time)
-- Enable natural language search: *"black t-shirt under €30 with delivery in 3 days"*
-- Provide occasion-based recommendations: *"beach wedding in summer"*, *"mountain wedding"*, *"spring casual"*
-- Suggest complete outfit combinations based on user's existing wardrobe: *"I have black cargo pants, find me a hoodie and t-shirt in my style and budget"*
-- Show "Top 3 recommendations" with explanations of why each item fits the user's needs
+### Core Capabilities
 
-**Current implementation:**
-The application currently focuses on user profile management, style preference onboarding, and the chat interface foundation. Product aggregation and retailer integration are planned for future phases.
+- **Natural language product search** — "find me casual summer dresses under €60" triggers a live Google Shopping search
+- **Outfit generation** — breaks a request into coordinated pieces (top, bottom, shoes, accessories) and searches for each in parallel
+- **Streaming responses** — AI text and product cards arrive progressively via the Vercel AI SDK streaming protocol
+- **3-tier semantic cache** — exact query hash → vector similarity (pgvector RPC) → live SerpAPI fallback
+- **Deterministic scoring engine** — ranks products by: lifestyle keyword match, rating, merchant preference, and semantic cosine similarity
+- **Preference learning** — like/dislike interactions update a per-user `learned_embedding` via EMA; used as the dominant semantic signal on subsequent searches
+- **Conversation persistence** — full message history with product data stored in Supabase; reconstructed on page reload
+- **Style onboarding** — 3-step guided setup (gender → lifestyle category → budget) generates embedding vectors for cold-start personalisation
 
-**Implemented features:**
-- User authentication and profile management
-- Multi-step onboarding for style preferences (gender, age, style goals, color palettes, budget)
-- AI chat interface foundation for natural language fashion queries
-- Cookie consent management with persistent user preferences
-- Dark mode support
+---
 
-**Planned features:**
-- Retailer product data aggregation (price, size, color, material, availability, sales)
-- Smart filtering (size, color, price range, material, sale status, delivery time)
-- Natural language search with AI interpretation
-- Occasion-based outfit recommendations (weddings, seasons, events)
-- Combination suggestions based on existing wardrobe items
-- "Top 3" intelligent recommendations with reasoning
+## Tech Stack
 
-## Requirements
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 15.5.6, App Router |
+| Language | TypeScript (strict) |
+| Styling | Tailwind CSS v4, shadcn/ui, `cn()` utility |
+| Animations | Framer Motion (`motion/react`) |
+| AI SDK | Vercel AI SDK v6 (`ai`, `@ai-sdk/react`) |
+| AI Model | `gpt-4o-mini` via `@ai-sdk/openai` |
+| Database | Supabase PostgreSQL + `pgvector` extension |
+| Auth | Supabase Auth (email/password + RLS) |
+| Product Search | SerpAPI (Google Shopping) |
+| Embeddings | OpenAI `text-embedding-3-small` |
+| Validation | Zod v4 |
+| Notifications | Sonner |
 
-- Node.js 18.x or later
-- pnpm (or npm/yarn)
-- Supabase account with PostgreSQL database
-- Environment variables (see Configuration)
+---
 
-## Installation
+## Recommendation Pipeline
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd styleai-nextjs
-
-# Install dependencies
-pnpm install
-
-# Set up environment variables
-cp .env.example .env.local
-# Edit .env.local with your Supabase credentials
-
-# Run development server
-pnpm dev
+```
+User message → POST /api/chat/route.ts
+  → Auth check + rate limit (monthly_search_count ≥ 15 = 429)
+  → streamText({ model: gpt-4o-mini, tools, system prompt })
+      ↓ Tool: searchProducts
+        → 3-tier cache lookup
+            1. Exact hash match (search_cache)
+            2. pgvector semantic similarity RPC (threshold: 0.92)
+            3. Live SerpAPI call → embed + cache result
+        → scoreProducts()
+            - Lifestyle keyword match  (weight: 2)
+            - Rating score             (weight: 1.5 / 0.5)
+            - Preferred merchant bonus (weight: 0.5)
+            - Semantic cosine score    (weight: 8)
+              Priority: query embedding → learned_embedding → MAX over preference_embeddings
+      ↓ Tool: generateOutfit
+        → Parallel searchProducts calls for each outfit piece
+  → onFinish: collect products from steps[], save to messages table,
+              increment monthly_search_count, generate conversation title
+  → toUIMessageStreamResponse() + X-Conversation-Id header
 ```
 
-Access the application at `http://localhost:3000`.
+### Preference Vector Architecture
 
-## Configuration
+Two separate embedding signals per user:
 
-Required environment variables:
+| Column | Type | Purpose |
+|---|---|---|
+| `preference_embeddings` | `jsonb` (array of vectors) | Cold-start — set during onboarding via StylePicker; MAX similarity used for scoring |
+| `learned_embedding` | `jsonb` (single vector) | Live signal — updated via EMA on every like/dislike/click interaction |
 
-```env
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-```
+EMA update formula: `val + direction × alpha × (product_embedding[i] - val)`
 
-### Database Setup
+- Like: α = 0.2, direction = +1
+- Click: α = 0.05, direction = +1
+- Dislike: α = 0.1, direction = −1
 
-The application requires a PostgreSQL database with specific schema and security policies. See `docs/DATABASE_SETUP.md` for:
-
-- Table schema for `public.users`
-- Row Level Security (RLS) policies
-- Database triggers for profile creation and field protection
-- Migration scripts
-
-Key database features:
-- Auto-profile creation on signup via `handle_new_user` trigger
-- Protected fields (premium status, Stripe data) enforced at database level
-- RLS policies ensuring users can only access their own data
+---
 
 ## Project Structure
 
 ```
 styleai-nextjs/
 ├── app/
-│   ├── (auth)/              # Authentication routes (sign-in, sign-up, password reset)
-│   ├── chat/                # AI chat interface
-│   ├── onboarding/          # User onboarding flow
-│   ├── pricing/             # Pricing and subscription pages
-│   ├── layout.tsx           # Root layout with metadata and providers
-│   └── page.tsx             # Landing page
+│   ├── (auth)/              # Sign-in, sign-up, password reset
+│   ├── api/chat/route.ts    # Main streaming route handler (streamText)
+│   ├── chat/
+│   │   ├── actions.ts       # Server actions: message CRUD, interaction logging, preference saving
+│   │   └── page.tsx         # Chat page (server component, auth + data fetch)
+│   ├── onboarding/          # 3-step onboarding flow (gender → lifestyle → budget)
+│   └── pricing/
 ├── components/
-│   ├── chat/                # Chat UI components (sidebar, messages, input)
-│   ├── onboarding/          # Multi-step onboarding components
-│   ├── toasts/              # Toast notification system
-│   ├── ui/                  # Radix UI primitives and styled components
-│   └── [feature].tsx        # Page-level feature components
-├── contexts/
-│   └── userContext.tsx      # React context for user state
+│   ├── chat/
+│   │   ├── ChatPage.tsx         # Main chat orchestrator (useChat hook)
+│   │   ├── ChatWindow.tsx       # Message list + ScrollArea
+│   │   ├── ChatInput.tsx        # Input field + mode selector
+│   │   ├── MessageBubble.tsx    # Per-message renderer (markdown + product cards)
+│   │   ├── ProductCard.tsx      # Product card with like/dislike/click tracking
+│   │   ├── ProductCardSkeleton.tsx
+│   │   ├── ThinkingIndicator.tsx
+│   │   ├── StylePicker.tsx      # Onboarding style selection grid
+│   │   └── Sidebar.tsx          # Conversation list
+│   ├── onboarding/
+│   │   ├── Onboarding.tsx            # Multi-step orchestrator
+│   │   ├── LifestyleCategoryStep.tsx # Step: everyday / workwear / occasions / activewear
+│   │   └── constants.ts
+│   └── ui/                  # shadcn/ui primitives
 ├── lib/
-│   ├── actions.ts           # Server actions (cookie consent, etc.)
-│   └── utils.ts             # Utility functions
-├── utils/supabase/
-│   ├── client.ts            # Client-side Supabase instance
-│   ├── server.ts            # Server-side Supabase instance
-│   └── middleware.ts        # Auth and onboarding checks
-└── docs/                    # Technical documentation
+│   ├── ai/
+│   │   ├── tools.ts         # searchProducts + generateOutfit tool definitions
+│   │   ├── chat-processor.ts
+│   │   ├── embedding.ts     # OpenAI embedding (single + batch)
+│   │   ├── similarity.ts    # Cosine similarity util
+│   │   └── intent-helpers.ts
+│   ├── search/
+│   │   └── serp.ts          # SerpAPI + 3-tier cache logic
+│   ├── scoring/
+│   │   ├── score-products.ts  # Deterministic scorer
+│   │   └── config.ts          # Weights, lifestyle keywords, budget ranges
+│   └── mappings/
+│       ├── color-mappings.ts
+│       └── style-mappings.ts
+├── contexts/
+│   └── userContext.tsx      # useProfile() global user state
+└── utils/supabase/
+    ├── client.ts
+    └── server.ts
 ```
 
-## Key Features
+---
 
-### Authentication
-- Email/password authentication via Supabase Auth
-- Email confirmation flow
-- Password reset functionality
-- Middleware-based route protection
+## Database Schema
 
-### Onboarding
-- 6-step guided setup: Welcome, Age Range, Style Goals, Style Vibes, Color Palettes, Budget
-- Data persisted to `public.users` table
-- Optional skip with reminder toast
-- Framer Motion animations for smooth transitions
+| Table | Purpose |
+|---|---|
+| `users` | Profile, onboarding status, rate limiting (`monthly_search_count`), preference vectors |
+| `conversations` | Chat sessions, auto-generated titles |
+| `messages` | Individual messages with `products` JSONB column for persisting product results |
+| `search_cache` | 3-tier cache: `query_hash`, `query_embedding` (vector), `results` JSONB |
+| `user_product_interactions` | Like/dislike/click events with product embedding snapshot |
 
-### Chat Interface
-- Real-time AI conversation (UI implementation complete)
-- Message history stored per conversation
-- Mobile-responsive sidebar with conversation management
-- User profile display with settings modal
+All tables have RLS enabled and forced. Policies use `(select auth.uid())` to cache the JWT decode once per query.
 
-### Cookie Consent
-- Persistent consent tracking in database (`users.cookie_status` enum)
-- Server actions for accept/decline operations
-- Toast-based UI with glassmorphism styling
-- Handles authenticated and non-authenticated users
+---
 
-## Development
+## Setup
+
+### Requirements
+
+- Node.js 18+
+- Supabase project with `pgvector` extension enabled
+- OpenAI API key (GPT-4o-mini + text-embedding-3-small)
+- SerpAPI key
+
+### Installation
 
 ```bash
-# Development with Turbopack
-pnpm dev
-
-# Production build
-pnpm build
-
-# Start production server
-pnpm start
-
-# Lint
-pnpm lint
+git clone <repository-url>
+cd styleai-nextjs
+npm install
+cp .env.example .env.local
+# Fill in environment variables
+npm run dev
 ```
 
-The project uses:
-- **Next.js 15.5.6** with App Router and Turbopack
-- **React 19** with Server Components
-- **TypeScript** with strict mode enabled
-- **Tailwind CSS** for styling
-- **Framer Motion** for animations
-- **Radix UI** for accessible component primitives
-- **Sonner** for toast notifications
-- **Supabase** for auth and database
-- **Zod** for schema validation
+### Environment Variables
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+OPENAI_API_KEY=
+SERPAPI_API_KEY=
+```
+
+### Run Commands
+
+```bash
+npm run dev              # Development server
+npm run build -- --turbopack  # Production build
+npm run lint
+```
+
+---
 
 ## Architecture Notes
 
-### Server/Client Boundary
-- Layouts and pages are Server Components by default
-- Client Components marked with `"use client"` directive
-- Server Actions handle mutations (authentication, profile updates)
-- Supabase client/server utilities enforce correct usage patterns
+### Streaming (Vercel AI SDK)
 
-### Middleware
-The middleware (`middleware.ts`) runs on every request to:
-- Refresh Supabase auth session
-- Check user authentication status
-- Verify onboarding completion (redirects incomplete users to `/onboarding`)
-- Log non-authenticated access attempts
+The route handler at `app/api/chat/route.ts` uses `streamText` from the Vercel AI SDK. The client uses `useChat` from `@ai-sdk/react` with a `DefaultChatTransport` that injects `conversationId` and `mode` into every request body and reads the `X-Conversation-Id` response header to wire up a new conversation created server-side.
 
-### Type Safety
-- TypeScript strict mode enforced
-- Zod schemas for runtime validation
-- Type guards for onboarding data completeness
-- Supabase types generated from database schema
+### Message Persistence & Hydration
+
+Messages are saved to Supabase after each `onFinish` event. On conversation load, the client fetches history and reconstructs `UIMessage` objects. For messages that have saved products, a synthetic `tool-searchProducts` part is injected with `state: 'output-available'` so `MessageBubble` renders the product cards identically to a live streaming response.
+
+### Chat Modes
+
+Three modes selectable via `ChatInput`:
+
+| Mode | Behaviour |
+|---|---|
+| `general_chat` | AI decides whether to call tools |
+| `product_search` | Forces immediate `searchProducts` call |
+| `outfit_generation` | Forces `generateOutfit` (parallel multi-item search) |
+
+### Rate Limiting
+
+`monthly_search_count` on the `users` table is checked before each request. Counts ≥ 15 return HTTP 429. The count is incremented in `onFinish` only if a search tool was actually used.
+
+---
+
+## Key Known Limitations
+
+- `title_embedding` vectors are currently saved into `messages.products` JSONB — adds bandwidth overhead; should be stripped before DB insert
+- Price parsing uses regex fallback (`replace(/[$,]/g, '')`) — should use SerpAPI's `extracted_price` field directly
+- `handle_new_user` DB trigger may reference columns dropped during onboarding simplification — blocks new user signups until patched
+- Scoring is additive-only (no penalisation for mismatches) — planned improvement
+
+---
 
 ## License
 
-[License information not provided]
-
-## Contributing
-
-[Contribution guidelines not provided]
+Private / not licensed for distribution.
