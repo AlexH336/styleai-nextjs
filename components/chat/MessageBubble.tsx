@@ -17,9 +17,11 @@ interface MessageBubbleProps {
   isFirst?: boolean;
   isLast?: boolean;
   isLoading?: boolean;
+  conversationId?: string;
+  userId: string;
 }
 
-export default function MessageBubble({ message, isLast, isLoading }: MessageBubbleProps) {
+export default function MessageBubble({ message, isLast, isLoading, conversationId, userId }: MessageBubbleProps) {
   const isAI = message.role === "assistant";
   const [isCopied, setIsCopied] = useState(false);
 
@@ -132,7 +134,7 @@ export default function MessageBubble({ message, isLast, isLoading }: MessageBub
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ duration: 0.2, delay: i * 0.04, ease: [0.25, 0.1, 0.25, 1] }}
                       >
-                        <ProductCard product={product} />
+                        <ProductCard product={product} conversationId={conversationId} userId={userId} />
                       </motion.div>
                     ))
                 }

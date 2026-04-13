@@ -148,7 +148,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                           onClick={toggleTheme}
                           className={`relative w-12 h-7 rounded-full transition-colors ${
                             mounted && theme === "dark"
-                              ? "bg-gradient-to-r from-cyan-500 to-blue-500"
+                              ? "bg-linear-to-r from-cyan-500 to-blue-500"
                               : "bg-gray-300"
                           }`}
                         >
@@ -208,7 +208,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setVoiceEnabled(!voiceEnabled)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               voiceEnabled
-                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
+                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >
@@ -240,7 +240,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setNotifications(!notifications)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               notifications
-                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
+                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >
@@ -364,7 +364,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                           <div className="flex-1">
                             <div className="flex items-center gap-3 mb-3">
                               {/* Avatar preview */}
-                              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white text-sm font-semibold overflow-hidden">
+                              <div className="w-12 h-12 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white text-sm font-semibold overflow-hidden">
                                 {profile.avatar_url ? (
                                   <Image 
                                     src={profile.avatar_url} 
@@ -382,7 +382,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                                   Profile Picture & Style Settings
                                 </p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                                  Gender, age range, style goals, vibes, colors, and budget
+                                  Gender, lifestyle focus, and budget
                                 </p>
                               </div>
                             </div>
@@ -393,16 +393,12 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                                 <span className="ml-1 text-gray-900 dark:text-white">{profile.gender || "Not set"}</span>
                               </div>
                               <div>
-                                <span className="text-gray-500 dark:text-gray-400">Age Range:</span>
-                                <span className="ml-1 text-gray-900 dark:text-white">{profile.age_range || "Not set"}</span>
+                                <span className="text-gray-500 dark:text-gray-400">Lifestyle:</span>
+                                <span className="ml-1 text-gray-900 dark:text-white">{profile.lifestyle_category || "Not set"}</span>
                               </div>
                               <div>
                                 <span className="text-gray-500 dark:text-gray-400">Budget:</span>
                                 <span className="ml-1 text-gray-900 dark:text-white">{profile.budget_range || "Not set"}</span>
-                              </div>
-                              <div>
-                                <span className="text-gray-500 dark:text-gray-400">Style Goals:</span>
-                                <span className="ml-1 text-gray-900 dark:text-white">{profile.style_goals?.length || 0} selected</span>
                               </div>
                             </div>
                           </div>
@@ -428,7 +424,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             </p>
                           </div>
                           <div className="flex gap-2">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 shadow-lg border-2 border-white dark:border-slate-700" />
+                            <div className="w-10 h-10 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 shadow-lg border-2 border-white dark:border-slate-700" />
                           </div>
                         </div>
                       </div>
@@ -457,7 +453,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                             onClick={() => setDataCollection(!dataCollection)}
                             className={`relative w-12 h-7 rounded-full transition-colors ${
                               dataCollection
-                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
+                                ? "bg-linear-to-r from-cyan-500 to-blue-500"
                                 : "bg-gray-300"
                             }`}
                           >
@@ -578,10 +574,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         onClose={() => setIsEditPreferencesModalOpen(false)}
         currentPreferences={{
           gender: profile.gender || "",
-          ageRange: profile.age_range || "",
-          styleGoals: profile.style_goals || [],
-          styleVibes: profile.style_vibes || [],
-          colorPalettes: profile.color_palettes || [],
+          lifestyleCategory: profile.lifestyle_category || "",
           budgetRange: profile.budget_range || "",
           avatarUrl: profile.avatar_url || undefined,
         }}

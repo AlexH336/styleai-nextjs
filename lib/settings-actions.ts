@@ -3,7 +3,7 @@ import { createClient } from "@/utils/supabase/server";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { AGE_RANGE_VALUES, BUDGET_RANGE_VALUES, COLOR_PALETTES_VALUES, GENDER_VALUES, STYLE_GOALS_VALUES, STYLE_VIBES_VALUES } from "@/components/onboarding/constants";
+import { BUDGET_RANGE_VALUES, GENDER_VALUES, LIFESTYLE_CATEGORY_VALUES } from "@/components/onboarding/constants";
 
 
 const nameSchema = z.string()
@@ -15,10 +15,7 @@ const nameSchema = z.string()
 
 const preferencesSchema = z.object({
     gender: z.enum(GENDER_VALUES),
-    ageRange: z.enum(AGE_RANGE_VALUES),
-    styleGoals: z.enum(STYLE_GOALS_VALUES).array(),
-    styleVibes: z.enum(STYLE_VIBES_VALUES).array(),
-    colorPalettes: z.enum(COLOR_PALETTES_VALUES).array(),
+    lifestyle_category: z.enum(LIFESTYLE_CATEGORY_VALUES),
     budgetRange: z.enum(BUDGET_RANGE_VALUES)
 });
 
@@ -87,12 +84,9 @@ export async function updateEmail(currentPassword: string, newEmail: string) {
 }
 
 export async function updatePreferences(preferences: {
-    styleGoals: string[];
-    styleVibes: string[];
-    colorPalettes: string[];
+    lifestyleCategory: string;
     budgetRange: string;
     gender: string;
-    ageRange: string;
 }) {
     const result = preferencesSchema.safeParse(preferences);
     if (!result.success) {
@@ -106,14 +100,13 @@ export async function updatePreferences(preferences: {
     const { error } = await supabase
     .from('users')
     .update({
-        style_goals: result.data.styleGoals,
-        style_vibes: result.data.styleVibes,
-        color_palettes: result.data.colorPalettes,
         budget_range: result.data.budgetRange,
         gender: result.data.gender,
-        age_range: result.data.ageRange,
+        lifestyle_category: result.data.lifestyle_category,
     })
     .eq('id', user.id);
+
+    
     if (error) {
         console.error("Error updating preferences:", error);
         return { success: false, error: error.message };

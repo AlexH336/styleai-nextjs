@@ -20,7 +20,7 @@ export default async function Page({ children }: { children: React.ReactNode }) 
 
   const {data: profileData, error: profileError} = await supabase
   .from('users')
-  .select('full_name, gender, age_range, style_goals, style_vibes, budget_range, color_palettes, avatar_url, email, id')
+  .select('full_name, gender, lifestyle_category, budget_range, avatar_url, email, id')
   .eq('id', data.user.id)
   .single();
 
@@ -28,10 +28,18 @@ export default async function Page({ children }: { children: React.ReactNode }) 
     return { success: false, error: profileError.message };
   }
 
+  const { count: prefCount } = await supabase
+    .from('users')
+    .select('*', { count: 'exact', head: true })
+    .eq('id', data.user.id)
+    .not('preference_embeddings', 'is', null);
+
+  const hasStylePreferences = (prefCount ?? 0) > 0;
+
   return (
     <ProfileProvider profile={profileData}>
   <>
-    <ChatPage user={data.user} conversations={conversationList} />
+    <ChatPage user={data.user} conversations={conversationList} hasStylePreferences={hasStylePreferences} />
     <OnboardingGate onboarding_status={onboardingStatus} />
     {children}
   </>

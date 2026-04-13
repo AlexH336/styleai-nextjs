@@ -5,6 +5,7 @@ import { openai } from '@ai-sdk/openai';
 import { createChatTools } from '@/lib/ai/tools';
 import { createClient } from '@/utils/supabase/server';
 import { processUserIntent } from '@/lib/ai/intent-helpers';
+import { createBatchEmbeddings } from '@/lib/ai/embedding';
 
 
 // TYPE DEFINITIONS
@@ -21,6 +22,14 @@ export interface Message {
 
 export type ChatMode = 'product_search' | 'outfit_generation' | 'general_chat';
 
+export interface InteractionMetadata {
+    product_id: string;
+    interaction_type: 'like' | 'dislike' | 'click';
+    product_embedding: number[];
+    conversation_id: string;
+    created_at: string;
+}
+
 export interface Product {
     product_id: string;
     title: string;
@@ -35,6 +44,7 @@ export interface Product {
     old_price?: string;
     tag?: string;
     score?: number;
+    title_embedding?: number[];
     scoreBreakdown?: {
         color: number;
         style: number;
@@ -410,67 +420,75 @@ export async function generateTitleForConversation(
     }
 }
 
+export async function saveStylePreferences (userId: string, embeddingTexts: string[]) {
+    const supabase = await createClient();
 
-// IMPLEMENTATION NOTES FOR STREAMING (V2 - After Basic Version Works)
-/**
- * STREAMING VERSION (implement after basic sendMessage works):
- * 
- * export async function sendMessageWithStreaming(
- *     conversationId: string | null,
- *     content: string
- * ) {
- *     // Same setup as sendMessage...
- *     
- *     const encoder = new TextEncoder();
- *     
- *     const stream = new ReadableStream({
- *         async start(controller) {
- *             try {
- *                 // Stream AI response
- *                 const openaiStream = await openai.chat.completions.create({
- *                     model: 'gpt-4o-mini',
- *                     messages: [...],
- *                     stream: true  // ← Enable streaming
- *                 });
- *                 
- *                 let fullResponse = '';
- *                 
- *                 for await (const chunk of openaiStream) {
- *                     const token = chunk.choices[0]?.delta?.content || '';
- *                     fullResponse += token;
- *                     
- *                     // Send token to client immediately
- *                     controller.enqueue(encoder.encode(token));
- *                 }
- *                 
- *                 // After streaming completes, save to DB
- *                 await supabase.from('messages').insert({
- *                     role: 'assistant',
- *                     content: fullResponse,
- *                     products: products
- *                 });
- *                 
- *                 controller.close();
- *             } catch (error) {
- *                 controller.error(error);
- *             }
- *         }
- *     });
- *     
- *     return new Response(stream);
- * }
- * 
- * CLIENT CONSUMPTION:
- * 
- * const response = await sendMessageWithStreaming(convId, "navy blazer");
- * const reader = response.body.getReader();
- * const decoder = new TextDecoder();
- * 
- * while (true) {
- *     const { done, value } = await reader.read();
- *     if (done) break;
- *     
- *     const text = decoder.decode(value);
- *     setMessage(prev => prev + text);  // Append to UI
- * }
- */
+    try {
+        const vectors = await createBatchEmbeddings(embeddingTexts);
+        const { error } = await supabase
+            .from('users')
+            .update({ preference_embeddings: vectors })
+            .eq('id', userId);
+        if (error) {
+            console.error("Failed to save preference embeddings:", error);
+            throw new Error("Failed to save preference embeddings");
+        }
+    } catch (error) {
+        console.error("Unexpected error saving preference embeddings:", error);
+        throw new Error("Unexpected error saving preference embeddings");
+    }
+}
+
+export async function logProductInteraction(metadata: InteractionMetadata, userId: string) {
+    const supabase = await createClient();
+    let updatedVector: number[];
+    try {
+        const { error } = await supabase
+            .from('user_product_interactions')
+            .insert({
+                user_id: userId,
+                product_id: metadata.product_id,
+                interaction_type: metadata.interaction_type,
+                product_embedding: metadata.product_embedding,
+                conversation_id: metadata.conversation_id,
+                created_at: metadata.created_at
+            })
+        if (error) {
+            console.error("Failed to log product interaction:", error);
+            throw new Error("Failed to log product interaction");
+        }
+        const { data: embedding_data, error: embeddingError } = await supabase
+        .from('users')
+        .select('learned_embedding')
+        .eq('id', userId)
+        .single();
+        if (embeddingError) {
+            console.error("Failed to fetch learned embedding:", embeddingError);
+            throw new Error("Failed to fetch learned embedding");
+        }
+        if (embedding_data.learned_embedding === null) {
+            updatedVector = metadata.product_embedding;
+        } else {
+            const alpha = metadata.interaction_type === 'like' ? 0.2
+            : metadata.interaction_type === 'click' ? 0.05
+            : 0.1;
+
+            const directionVector = metadata.interaction_type === 'dislike' ? -1 : 1;
+
+            updatedVector = embedding_data.learned_embedding.map((val, i) =>
+                val + directionVector * alpha * (metadata.product_embedding[i] - val));
+        }
+        const { error: updateError } = await supabase
+            .from('users')
+            .update({ learned_embedding: updatedVector })
+            .eq('id', userId);
+        if (updateError) {
+            console.error("Failed to update learned embedding:", updateError);
+            throw new Error("Failed to update learned embedding");
+        }
+
+    } catch (error) {
+        console.error("Unexpected error logging product interaction:", error);
+        throw new Error("Unexpected error logging product interaction");
+    }
+}

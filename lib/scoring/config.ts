@@ -1,13 +1,10 @@
 
 export const SCORING_WEIGHTS = {
-    COLOR_MATCH: 2.5,
-    STYLE_VIBES_MATCH: 3,
-    BUDGET_EXACT_MATCH: 1.5,
-    BUDGET_BELOW: 0.5,
-    RATING_HIGH: 1,
-    RATING_MEDIUM: 0.25,
+    LIFESTYLE_MATCH: 2,
+    RATING_HIGH: 1.5,
+    RATING_MEDIUM: 0.5,
     PREFERRED_MERCHANT: 0.5,
-    SEMANTIC_MATCH: 5.5, 
+    SEMANTIC_MATCH: 8,
 };
 
 export const BUDGET_RANGES = {
@@ -17,6 +14,11 @@ export const BUDGET_RANGES = {
     luxury: { min: 300, max: Infinity }
 };
 
-
-// 10% tolerance when matching budget ranges idea for V2
 export const BUDGET_TOLERANCE = 0.1;
+
+export const LIFESTYLE_KEYWORDS: Record<string, string[]> = {
+    everyday: ['casual', 'everyday', 'basic', 'relaxed', 'comfort', 'jeans', 't-shirt', 'tee', 'hoodie', 'sneakers'],
+    workwear: ['office', 'work', 'professional', 'business', 'blazer', 'trousers', 'shirt', 'formal', 'smart', 'suit'],
+    occasions: ['evening', 'party', 'wedding', 'cocktail', 'formal', 'dress', 'gown', 'occasion', 'event', 'heels'],
+    activewear: ['sport', 'gym', 'athletic', 'running', 'training', 'yoga', 'leggings', 'activewear', 'performance', 'workout'],
+};

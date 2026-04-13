@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     const lastPart = messages.at(-1)?.parts?.find((p: {type: string}) => p.type === 'text');
 
     const lastUserMessage = (lastPart as any)?.text ?? '';
+    const countryCode = request.headers.get('x-vercel-ip-country') ?? 'us';
 
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
 
     const { data: userProfile, error: userProfileError } = await supabase
         .from('users')
-        .select('monthly_search_count, gender, age_range, style_goals, style_vibes, color_palettes, budget_range, onboarding_status')
+        .select('monthly_search_count, gender, lifestyle_category, budget_range, onboarding_status')
         .eq('id', user.id)
         .single();
     if (userProfileError) {
@@ -65,8 +66,7 @@ export async function POST(request: Request) {
         ${userProfile?.onboarding_status === 'completed' ? `
         - Gender Preference: ${userProfile.gender ?? 'Not specified'}
         - Budget Level: ${userProfile.budget_range ?? 'Not specified'}
-        - Favorite Colors: ${userProfile.color_palettes?.join(', ') ?? 'Not specified'}
-        - Style Vibes: ${userProfile.style_vibes?.join(', ') ?? 'None'}
+        - Lifestyle Category: ${userProfile.lifestyle_category ?? 'Not specified'}
         ` : 'The user has not completed the onboarding quiz. Assume broad, gender-neutral preferences until they specify otherwise.'}
 
         ### 🛠️ TOOL USAGE & SEARCH STRATEGY (CRITICAL)
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
         4. **Styling Advice:** Explain *why* you chose these items and how to wear them.
         5. **The Handoff:** End with a short, engaging question to keep the conversation going (e.g., "Which of these vibes are you leaning toward?").`;
        
-        const tools = createChatTools(user.id);
+        const tools = createChatTools(user.id, countryCode);
 
         // see if new conversation
         let activeConversationId = conversationId;

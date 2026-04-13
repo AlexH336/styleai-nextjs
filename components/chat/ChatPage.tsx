@@ -10,15 +10,17 @@ import ChatWindow from "./ChatWindow";
 import MobileChatHeader from "./MobileChatHeader";
 import type { User } from "@supabase/supabase-js";
 import { type Conversation, type ChatMode, getUserConversations, getConversationHistory, deleteConversation } from "@/app/chat/actions";
-
+import { saveStylePreferences } from '@/app/chat/actions';
 interface ChatPageProps {
   user: User;
   conversations: Conversation[];
+  hasStylePreferences: boolean;
 }
 
-export default function ChatPage({ user, conversations }: ChatPageProps) {
+export default function ChatPage({ user, conversations, hasStylePreferences }: ChatPageProps) {
 
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [showStylePicker, setShowStylePicker] = useState(!hasStylePreferences);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [conversationsList, setConversations] = useState<Conversation[]>(conversations);
@@ -123,6 +125,16 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
     }
   };
 
+  const handleStylePickerComplete = async (embeddingTexts: string[]) => {
+    await saveStylePreferences(user.id, embeddingTexts);
+    console.log('[StylePicker] Selected embedding texts:', embeddingTexts);
+    setShowStylePicker(false);
+  };
+
+  const handleStylePickerSkip = () => {
+    setShowStylePicker(false);
+  };
+
   return (
     <div className="flex h-screen bg-linear-to-br from-slate-50 via-cyan-50/30 to-blue-50/50 dark:from-slate-950 dark:via-slate-900 dark:to-blue-950/50 overflow-hidden">
       {/* Animated background particles */}
@@ -204,6 +216,12 @@ export default function ChatPage({ user, conversations }: ChatPageProps) {
           onSendMessage={handleSendMessage}
           chatTitle={activeChat?.title || "New Chat"}
           isLoading={isLoading}
+          showStylePicker={showStylePicker && messages.length === 0}
+          onStylePickerComplete={handleStylePickerComplete}
+          onStylePickerSkip={handleStylePickerSkip}
+          inputDisabled={showStylePicker && messages.length === 0}
+          conversationId={activeChatId ?? undefined}
+          userId={user.id}
         />
       </div>
     </div>

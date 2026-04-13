@@ -31,10 +31,7 @@ interface ProfileContextType {
   full_name: string | null;
   avatar_url: string | null;
   gender?: string;
-  age_range?: string;
-  style_goals?: string[];
-  style_vibes?: string[];
-  color_palettes?: string[];
+  lifestyle_category?: string;
   budget_range?: string;
 }
 

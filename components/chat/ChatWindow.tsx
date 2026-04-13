@@ -6,6 +6,7 @@ import type { UIMessage } from "ai";
 import { type ChatMode } from "@/app/chat/actions";
 import MessageBubble from "./MessageBubble";
 import ChatInput from "./ChatInput";
+import StylePicker from "./StylePicker";
 import { Sparkles } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
@@ -14,9 +15,15 @@ interface ChatWindowProps {
   onSendMessage: (content: string, mode?: ChatMode) => void;
   chatTitle?: string;
   isLoading?: boolean;
+  showStylePicker?: boolean;
+  onStylePickerComplete?: (embeddingTexts: string[]) => Promise<void>;
+  onStylePickerSkip?: () => void;
+  inputDisabled?: boolean;
+  conversationId?: string;
+  userId: string;
 }
 
-export default function ChatWindow({ messages, onSendMessage, isLoading }: ChatWindowProps) {
+export default function ChatWindow({ messages, onSendMessage, isLoading, showStylePicker, onStylePickerComplete, onStylePickerSkip, inputDisabled, conversationId, userId }: ChatWindowProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom when new messages arrive
@@ -51,32 +58,49 @@ export default function ChatWindow({ messages, onSendMessage, isLoading }: ChatW
                     </p>
                   </div>
 
-                  {/* Suggestion Chips */}
-                  <div className="flex flex-wrap gap-3 justify-center pt-4">
-                    {[
-                      "Find me summer dresses under €80",
-                      "Help me style black jeans",
-                      "What's trending this season?",
-                      "Suggest a formal outfit for a wedding",
-                    ].map((suggestion, index) => (
-                      <motion.button
-                        key={index}
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{
-                          delay: index * 0.05,
-                          duration: 0.2,
-                          ease: [0.25, 0.1, 0.25, 1],
-                        }}
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => onSendMessage(suggestion)}
-                        className="px-4 py-2 bg-white/70 dark:bg-slate-800/70 backdrop-blur-sm border border-gray-200 dark:border-slate-700 rounded-full text-sm text-gray-700 dark:text-gray-300 hover:bg-linear-to-r hover:from-cyan-50 hover:to-blue-50 dark:hover:from-cyan-900/30 dark:hover:to-blue-900/30 hover:border-cyan-300 dark:hover:border-cyan-700 transition-all"
+                  {/* Style Picker or Suggestion Chips */}
+                  <AnimatePresence mode="wait">
+                    {showStylePicker && onStylePickerComplete && onStylePickerSkip ? (
+                      <StylePicker
+                        key="style-picker"
+                        onComplete={onStylePickerComplete}
+                        onSkip={onStylePickerSkip}
+                      />
+                    ) : (
+                      <motion.div
+                        key="suggestion-chips"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="flex flex-wrap gap-3 justify-center pt-4"
                       >
-                        {suggestion}
-                      </motion.button>
-                    ))}
-                  </div>
+                        {[
+                          "Find me summer dresses under €80",
+                          "Help me style black jeans",
+                          "What's trending this season?",
+                          "Suggest a formal outfit for a wedding",
+                        ].map((suggestion, index) => (
+                          <motion.button
+                            key={index}
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{
+                              delay: index * 0.05,
+                              duration: 0.2,
+                              ease: [0.25, 0.1, 0.25, 1],
+                            }}
+                            whileHover={{ scale: 1.05 }}
+                            whileTap={{ scale: 0.95 }}
+                            onClick={() => onSendMessage(suggestion)}
+                            className="px-4 py-2 bg-white/70 dark:bg-slate-800/70 backdrop-blur-sm border border-gray-200 dark:border-slate-700 rounded-full text-sm text-gray-700 dark:text-gray-300 hover:bg-linear-to-r hover:from-cyan-50 hover:to-blue-50 dark:hover:from-cyan-900/30 dark:hover:to-blue-900/30 hover:border-cyan-300 dark:hover:border-cyan-700 transition-all"
+                          >
+                            {suggestion}
+                          </motion.button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </motion.div>
               )}
 
@@ -89,6 +113,8 @@ export default function ChatWindow({ messages, onSendMessage, isLoading }: ChatW
                     isFirst={index === 0}
                     isLast={index === messages.length - 1}
                     isLoading={isLoading}
+                    conversationId={conversationId}
+                    userId={userId}
                   />
                 ))}
               </AnimatePresence>
@@ -101,7 +127,7 @@ export default function ChatWindow({ messages, onSendMessage, isLoading }: ChatW
       </div>
 
       {/* Input Area */}
-      <ChatInput onSendMessage={onSendMessage} disabled={isLoading} />
+      <ChatInput onSendMessage={onSendMessage} disabled={isLoading || inputDisabled} />
     </div>
   );
 }

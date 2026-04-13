@@ -2,14 +2,16 @@ import { createClient } from "@/utils/supabase/server";
 import { createBatchEmbeddings, generateEmbedding } from "../ai/embedding";
 import { generateHash } from "@/lib/utils";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { scoreProducts } from "@/lib/scoring/score-products";
-import { processUserIntent } from "@/lib/ai/intent-helpers";
 
 export interface SearchParams {
     query: string;
     userId?: string;
-    filters?: Record<string, string>;
-    supabaseClient?: SupabaseClient; // For testing - inject client to avoid cookies()
+    filters?: {
+        price_max?: string;
+        price_min?: string;
+    }
+    supabaseClient?: SupabaseClient; // For testing - inject client to avoid cookies() - prob remove later
+    countryCode?: string;
 }
 
 interface RawProduct {
@@ -49,7 +51,7 @@ interface CleanProduct{
     title_embedding?: number[];
 }
 
-export async function searchProducts({ query, userId, filters = {}, supabaseClient }: SearchParams) {
+export async function searchProducts({ query, filters = {}, supabaseClient, countryCode }: SearchParams) {
     const supabase = supabaseClient || await createClient();
 
     const blockedMerchants = [
@@ -58,22 +60,6 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         "wish",
         "aliexpress",
     ]
-
-    // Only fetch user data if userId is provided
-    let userData = null;
-    if (userId) {
-        const { data, error } = await supabase
-            .from('users')
-            .select('preferred_merchants, budget_range, color_palettes, style_vibes, gender')
-            .eq('id', userId)
-            .single();
-
-        if (error) {
-            console.error("Failed to fetch user data:", error);
-        } else {
-            userData = data;
-        }
-    }
 
     const normalizedKey = `${query.trim().toLowerCase()}-${JSON.stringify(filters)}`;
     const queryHash = generateHash(normalizedKey);
@@ -92,7 +78,7 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         productSource = 'exact_cache';
         console.log('✅ Exact cache hit for:', query);
         console.log('🔗 Cached product sample link:', products[0]?.link);
-    } else if (!filters.price_max){
+    } else if (!filters.price_max && !filters.price_min) {
         queryVector = await generateEmbedding(`Fashion search: ${query}`);
         const { data: semanticHits, error: rpcError } = await supabase.rpc('hybrid_search_rrf', {
             p_query_embedding: queryVector,
@@ -133,13 +119,13 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
         q: query,
         api_key: process.env.SERP_API_KEY!,
         num: '100',
-        gl: 'us',
+        gl: (countryCode ?? 'us').toLowerCase(),
         hl: 'en',
     });
 
-    if ( filters.price_max ) {
-        params.append('tbs', `mr:1,price:1,ppr_max:${filters.price_max}`);
-    }
+    if (filters.price_min) params.append('min_price', filters.price_min);
+    if (filters.price_max) params.append('max_price', filters.price_max);
+
 
     if (products.length === 0) {    
         const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`);
@@ -184,13 +170,18 @@ export async function searchProducts({ query, userId, filters = {}, supabaseClie
     }
     let filteredData = merchantFilter(products, blockedMerchants);
 
+    if (filters.price_min) {
+        const minBudget = parseFloat(filters.price_min);
+        filteredData = filteredData.filter(p =>
+            p.extracted_price === undefined || p.extracted_price >= minBudget
+        );
+    }
+
     if (filters.price_max) {
         const maxBudget = parseFloat(filters.price_max);
-        filteredData = filteredData.filter(product => {
-            if (product.extracted_price) {
-                return product.extracted_price <= maxBudget;
-            }
-    });
+        filteredData = filteredData.filter(p =>
+             p.extracted_price === undefined || p.extracted_price <= maxBudget
+        );
 }
 
     console.log('🔗 After merchant filter, sample link:', filteredData[0]?.link);

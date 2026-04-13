@@ -5,21 +5,18 @@ import { motion, AnimatePresence } from "motion/react";
 import { X, Save, Upload } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CustomSelect } from "./CustomSelect";
-import { MultiSelect } from "./MultiSelect";
-import { COLOR_PALETTES, STYLE_GOALS, STYLE_VIBES, BUDGET_OPTIONS, AGE_OPTIONS } from "../onboarding/constants";
+import { LIFESTYLE_CATEGORIES, BUDGET_OPTIONS } from "../onboarding/constants";
 import { updateAvatar, updatePreferences } from "@/lib/settings-actions";
 import { toast } from "sonner";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+
 interface EditPreferencesModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentPreferences: {
     gender: string;
-    ageRange: string;
-    styleGoals: string[];
-    styleVibes: string[];
-    colorPalettes: string[];
+    lifestyleCategory: string;
     budgetRange: string;
     avatarUrl?: string;
   };
@@ -28,66 +25,52 @@ interface EditPreferencesModalProps {
 export default function EditPreferencesModal({ isOpen, onClose, currentPreferences }: EditPreferencesModalProps) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
-  
+
   const [gender, setGender] = useState(currentPreferences.gender);
-  const [ageRange, setAgeRange] = useState(currentPreferences.ageRange);
-  const [styleGoals, setStyleGoals] = useState(currentPreferences.styleGoals);
-  const [styleVibes, setStyleVibes] = useState(currentPreferences.styleVibes);
-  const [colorPalettes, setColorPalettes] = useState(currentPreferences.colorPalettes);
+  const [lifestyleCategory, setLifestyleCategory] = useState(currentPreferences.lifestyleCategory);
   const [budgetRange, setBudgetRange] = useState(currentPreferences.budgetRange);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(currentPreferences.avatarUrl || null);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const avatarFile = e.target.files?.[0];
-    if (!avatarFile){
+    const file = e.target.files?.[0];
+    if (!file) {
       toast.error("No file selected");
       return;
     }
     const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowedTypes.includes(avatarFile.type)) {
+    if (!allowedTypes.includes(file.type)) {
       toast.error("Invalid file type. Please select a JPG, PNG, or WEBP image.");
       return;
     }
-    if (avatarFile.size > 3 * 1024 * 1024) {
+    if (file.size > 3 * 1024 * 1024) {
       toast.error("File size exceeds 3MB");
       return;
     }
-    setAvatarFile(avatarFile);
-    const avatarPreview = URL.createObjectURL(avatarFile);
-    setAvatarPreview(avatarPreview);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
     toast.success("Avatar selected successfully");
-    return ;
   };
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      if (avatarFile !== null){
+      if (avatarFile !== null) {
         const result = await updateAvatar(avatarFile);
-        if (!result.success){
+        if (!result.success) {
           toast.error(result.error || "Failed to update avatar");
           return;
         }
       }
       const prefsChanged =
         gender !== currentPreferences.gender ||
-        ageRange !== currentPreferences.ageRange ||
-        JSON.stringify(styleGoals) !== JSON.stringify(currentPreferences.styleGoals) ||
-        JSON.stringify(styleVibes) !== JSON.stringify(currentPreferences.styleVibes) ||
-        JSON.stringify(colorPalettes) !== JSON.stringify(currentPreferences.colorPalettes) ||
+        lifestyleCategory !== currentPreferences.lifestyleCategory ||
         budgetRange !== currentPreferences.budgetRange;
-      if (prefsChanged){
-        const prefsResult = await updatePreferences({
-          gender,
-          ageRange,
-          styleGoals,
-          styleVibes,
-          colorPalettes,
-          budgetRange
-        });
-        if (!prefsResult.success){
+
+      if (prefsChanged) {
+        const prefsResult = await updatePreferences({ gender, lifestyleCategory, budgetRange });
+        if (!prefsResult.success) {
           toast.error(prefsResult.error || "Failed to update preferences");
           return;
         }
@@ -105,11 +88,10 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
 
   useEffect(() => {
     return () => {
-      if (avatarPreview){
-        URL.revokeObjectURL(avatarPreview);
-      }
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
     };
   }, [avatarPreview]);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -117,10 +99,7 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
   useEffect(() => {
     if (!isOpen) {
       setGender(currentPreferences.gender);
-      setAgeRange(currentPreferences.ageRange);
-      setStyleGoals(currentPreferences.styleGoals);
-      setStyleVibes(currentPreferences.styleVibes);
-      setColorPalettes(currentPreferences.colorPalettes);
+      setLifestyleCategory(currentPreferences.lifestyleCategory);
       setBudgetRange(currentPreferences.budgetRange);
       setAvatarFile(null);
       setAvatarPreview(currentPreferences.avatarUrl || null);
@@ -133,22 +112,20 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60]"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-60"
           />
 
-          {/* Modal */}
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl max-h-[85vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl z-[60] overflow-hidden flex flex-col"
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl max-h-[85vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl z-60 overflow-hidden flex flex-col"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-slate-800">
@@ -166,14 +143,14 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
 
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              
+
               {/* Avatar Section */}
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Profile Picture</h4>
                 <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-xl">
                   <div className="flex items-center gap-4">
                     <div className="relative group">
-                      <div className="w-20 h-20 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white text-2xl font-semibold overflow-hidden">
+                      <div className="w-20 h-20 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center text-white text-2xl font-semibold overflow-hidden">
                         {avatarPreview ? (
                           <Image src={avatarPreview} alt="Avatar Preview" width={80} height={80} className="w-full h-full object-cover" />
                         ) : (
@@ -185,12 +162,8 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
                       </div>
                     </div>
                     <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                        Change your avatar
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                        JPG, PNG or WEBP. Max 3MB.
-                      </p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white mb-1">Change your avatar</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">JPG, PNG or WEBP. Max 3MB.</p>
                       <input
                         type="file"
                         id="avatar-upload"
@@ -211,7 +184,7 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
                 </div>
               </div>
 
-              {/* Style Preferences Section */}
+              {/* Style Preferences */}
               <div className="space-y-4">
                 <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Style Preferences</h4>
 
@@ -229,55 +202,15 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
                 />
 
                 <CustomSelect
-                  label="Age Range"
-                  value={ageRange}
-                  onChange={setAgeRange}
-                  options={AGE_OPTIONS.map(opt => ({
+                  label="Lifestyle Focus"
+                  value={lifestyleCategory}
+                  onChange={setLifestyleCategory}
+                  options={LIFESTYLE_CATEGORIES.map(opt => ({
                     value: opt.value,
                     label: opt.label,
-                    description: `Styles for ${opt.label} age group`,
+                    description: opt.desc,
                   }))}
-                  placeholder="Select your age range"
-                  disabled={isSaving}
-                />
-
-                <MultiSelect
-                  label="Style Goals"
-                  values={styleGoals}
-                  onChange={setStyleGoals}
-                  options={STYLE_GOALS.map(goal => ({
-                    value: goal.value,
-                    label: goal.label,
-                    description: `Focus on ${goal.label.toLowerCase()}`,
-                  }))}
-                  placeholder="What are your style goals?"
-                  maxSelections={4}
-                  disabled={isSaving}
-                />
-
-                <MultiSelect
-                  label="Style Vibes"
-                  values={styleVibes}
-                  onChange={setStyleVibes}
-                  options={STYLE_VIBES.map(vibe => ({
-                    value: vibe.value,
-                    label: vibe.label,
-                    description: `${vibe.label} aesthetic`,
-                  }))}
-                  placeholder="Select your preferred style vibes"
-                  disabled={isSaving}
-                />
-
-                <MultiSelect
-                  label="Color Palettes"
-                  values={colorPalettes}
-                  onChange={setColorPalettes}
-                  options={COLOR_PALETTES.map(palette => ({
-                    value: palette.name,
-                    label: palette.name,
-                    description: palette.keywords,
-                  }))}
-                  placeholder="Choose your favorite color palettes"
+                  placeholder="Select your lifestyle focus"
                   disabled={isSaving}
                 />
 
@@ -294,7 +227,6 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
                   disabled={isSaving}
                 />
               </div>
-
             </div>
 
             {/* Footer */}
@@ -309,7 +241,7 @@ export default function EditPreferencesModal({ isOpen, onClose, currentPreferenc
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-cyan-500 to-blue-500 rounded-lg hover:from-cyan-600 hover:to-blue-600 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm font-medium text-white bg-linear-to-r from-cyan-500 to-blue-500 rounded-lg hover:from-cyan-600 hover:to-blue-600 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSaving ? (
                   <>

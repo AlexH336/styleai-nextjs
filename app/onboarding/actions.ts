@@ -3,7 +3,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
 import z from "zod";
-import { AGE_RANGE_VALUES, BUDGET_RANGE_VALUES, COLOR_PALETTES_VALUES, GENDER_VALUES, OnboardingData, STYLE_GOALS_VALUES, STYLE_VIBES_VALUES } from "@/components/onboarding/constants";
+import { BUDGET_RANGE_VALUES, GENDER_VALUES, LIFESTYLE_CATEGORY_VALUES, OnboardingData } from "@/components/onboarding/constants";
 
 export async function onboardingUpdateData(
     data: OnboardingData
@@ -11,10 +11,7 @@ export async function onboardingUpdateData(
 
 const schema = z.object({
     gender: z.enum(GENDER_VALUES),
-    ageRange: z.enum(AGE_RANGE_VALUES),
-    styleGoals: z.enum(STYLE_GOALS_VALUES).array(),
-    styleVibes: z.enum(STYLE_VIBES_VALUES).array(),
-    colorPalettes: z.enum(COLOR_PALETTES_VALUES).array(),
+    lifestyleCategory: z.enum(LIFESTYLE_CATEGORY_VALUES),
     budgetRange: z.enum(BUDGET_RANGE_VALUES)
 });
 
@@ -35,10 +32,7 @@ const schema = z.object({
     .from('users')
     .update({
         gender: validatedData.gender,
-        age_range: validatedData.ageRange,
-        style_goals: validatedData.styleGoals,
-        style_vibes: validatedData.styleVibes,
-        color_palettes: validatedData.colorPalettes,
+        lifestyle_category: validatedData.lifestyleCategory,
         budget_range: validatedData.budgetRange,
         onboarding_status: 'completed',
         onboarding_completed_at: new Date().toISOString()

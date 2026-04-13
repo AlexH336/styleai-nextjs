@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import { searchProducts } from '@/lib/search/serp';
 import { scoreProducts } from '../scoring/score-products';
+import { BUDGET_RANGES } from '../scoring/config';
 
-export function createChatTools(userId: string) {
+export function createChatTools(userId: string, countryCode?: string) {
     const searchProductsTool = tool({
         description: 'Use this tool when the user is looking for a specific clothing item, wants to browse a category, or has a specific shopping request (e.g., "red leather jacket", "cheap sneakers"). DO NOT use this tool if the user asks for a full multi-item outfit or general fashion advice.',
         inputSchema: z.object({
@@ -16,34 +17,42 @@ export function createChatTools(userId: string) {
             const supabase = await createClient();
             console.log('🔍 [Tool] searchProducts called with:', { query, maxPrice });
 
-            const results = await searchProducts({
-                query: query,
-                userId: userId,
-                filters: maxPrice ? { price_max: maxPrice.toString() } : undefined,
-                supabaseClient: supabase
-            });
-
             const { data: userPrefs, error: userPrefsError } = await supabase
                 .from('users')
-                .select('color_palettes, style_vibes, budget_range, preferred_merchants, preference_embedding, onboarding_status')
+                .select('lifestyle_category, budget_range, preferred_merchants, preference_embeddings, learned_embedding')
                 .eq('id', userId)
                 .single();
             if (userPrefsError) {
                 console.error("Failed to fetch user preferences:", userPrefsError);
                 throw new Error("Failed to fetch user preferences");
-             }
+            }
+
+            const budgetRange = BUDGET_RANGES[userPrefs?.budget_range as keyof typeof BUDGET_RANGES] ?? BUDGET_RANGES.moderate;
+
+            const priceFilters = maxPrice ?
+                { price_max: maxPrice.toString() } :
+                {
+                    price_min: budgetRange.min > 0 ? budgetRange.min.toString() : undefined,
+                    price_max: budgetRange.max === Infinity ? undefined : budgetRange.max.toString(),
+                };
+
+            const results = await searchProducts({
+                query: query,
+                userId: userId,
+                filters: priceFilters,
+                supabaseClient: supabase,
+                countryCode: countryCode
+            });
 
             const scoredProducts = await scoreProducts(results.products,
                 {
-                    color_palettes: userPrefs.color_palettes || [],
-                    style_vibes: userPrefs.style_vibes || [],
+                    lifestyle_category: userPrefs.lifestyle_category || 'everyday',
                     budget_range: userPrefs.budget_range || 'moderate',
                     preferred_merchants: userPrefs.preferred_merchants || [],
-                    preference_embedding: userPrefs.preference_embedding || undefined,
-                    onboarding_status: userPrefs.onboarding_status ? 'completed' : 'not_started'
-                 },
-                query,
-                maxPrice
+                    preference_embeddings: userPrefs.preference_embeddings || undefined,
+                    learned_embedding: userPrefs.learned_embedding || undefined
+                },
+                query
             );
             const topResults = scoredProducts.slice(0, 5); 
             return { success: true, products: topResults, count: topResults.length, query };
@@ -63,33 +72,44 @@ export function createChatTools(userId: string) {
             const supabase = await createClient();
             console.log('[TOOL] generateOutfit called with items:', items);
 
-            const searchPromises = items.map(item => searchProducts({
-                query: item.query,
-                userId: userId,
-                filters: item.maxPrice ? { price_max: item.maxPrice.toString() } : undefined,
-                supabaseClient: supabase
-            }));
-            const allResults = await Promise.all(searchPromises);
             const { data: userPrefs, error: userPrefsError } = await supabase
                 .from('users')
-                .select('color_palettes, style_vibes, budget_range, preferred_merchants, preference_embedding, onboarding_status')
+                .select('lifestyle_category, budget_range, preferred_merchants, preference_embeddings, learned_embedding')
                 .eq('id', userId)
                 .single();
             if (userPrefsError) {
                 console.error("Failed to fetch user preferences:", userPrefsError);
                 throw new Error("Failed to fetch user preferences");
              }
+
+            const budgetRange = BUDGET_RANGES[userPrefs?.budget_range as keyof typeof BUDGET_RANGES] ?? BUDGET_RANGES.moderate;
+
+            const searchPromises = items.map(item => {
+                const priceFilters = item.maxPrice ?
+                    { price_max: item.maxPrice.toString() } :
+                    {
+                        price_min: budgetRange.min > 0 ? budgetRange.min.toString() : undefined,
+                        price_max: budgetRange.max === Infinity ? undefined : budgetRange.max.toString(),
+                    };
+
+                return searchProducts({
+                    query: item.query,
+                    userId: userId,
+                    filters: priceFilters,
+                    supabaseClient: supabase,
+                    countryCode: countryCode
+                });
+            });
+            const allResults = await Promise.all(searchPromises);
             const scoredResults = await Promise.all(allResults.map((result, index) => scoreProducts(result.products,
                 {
-                    color_palettes: userPrefs.color_palettes || [],
-                    style_vibes: userPrefs.style_vibes || [],
+                    lifestyle_category: userPrefs.lifestyle_category || 'everyday',
                     budget_range: userPrefs.budget_range || 'moderate',
                     preferred_merchants: userPrefs.preferred_merchants || [],
-                    preference_embedding: userPrefs.preference_embedding || undefined,
-                    onboarding_status: userPrefs.onboarding_status ? 'completed' : 'not_started'
+                    preference_embeddings: userPrefs.preference_embeddings || undefined,
+                    learned_embedding: userPrefs.learned_embedding || undefined
                 },
-                items[index].query,
-                items[index].maxPrice
+                items[index].query
             )));
 
             const combinedProducts = scoredResults.flatMap(result => {

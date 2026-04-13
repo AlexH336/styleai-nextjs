@@ -1,9 +1,6 @@
 export { Onboarding } from "./Onboarding";
 export { WelcomeStep } from "./WelcomeStep";
-export { AgeRangeStep } from "./AgeRangeStep";
-export { StyleGoalsStep } from "./StyleGoalsStep";
-export { StyleVibesStep } from "./StyleVibesStep";
-export { ColorPaletteStep } from "./ColorPaletteStep";
+export { LifestyleCategoryStep } from "./LifestyleCategoryStep";
 export { BudgetStep } from "./BudgetStep";
 export { ProgressIndicator } from "./ProgressIndicator";
 export { StepHeader } from "./StepHeader";
