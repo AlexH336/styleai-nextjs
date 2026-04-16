@@ -1,15 +1,15 @@
 "use server";
-import { ProcessedIntent } from '@/lib/ai/intent-helpers';
+// import { ProcessedIntent } from '@/lib/ai/intent-helpers';
 import openai from '@/lib/openai';
 import type { Message, Product } from '@/app/chat/actions';
 
 // TYPE DEFINITIONS
-export interface ProcessedMessage {
-    products: Product[];
-    intent: ProcessedIntent;
-    isFollowUp: boolean;
-    refinementType?: 'price' | 'color' | 'style' | 'general';
-}
+// export interface ProcessedMessage {
+//     products: Product[];
+//     intent: ProcessedIntent;
+//     isFollowUp: boolean;
+//     refinementType?: 'price' | 'color' | 'style' | 'general';
+// }
 
 export interface FollowUpDetection {
     isFollowUp: boolean;
@@ -35,86 +35,86 @@ export interface FollowUpDetection {
  */
 
 
-export async function detectFollowUp(
-    currentMessage: string,
-    previousMessages: Message[]
-): Promise<FollowUpDetection> {
-    // Edge case: No history = can't be follow-up
-    if (!previousMessages || previousMessages.length === 0) {
-        return { isFollowUp: false };
-    }
-    const validHistory = previousMessages.filter(m => m.content !== currentMessage);
-    if (validHistory.length === 0) {
-        return { isFollowUp: false };
-    }
-    const recentHistory = validHistory.slice(-6); 
-    const conversationSnippet = recentHistory.map(m => `${m.role}: "${m.content}"`).join('\n');
+// export async function detectFollowUp(
+//     currentMessage: string,
+//     previousMessages: Message[]
+// ): Promise<FollowUpDetection> {
+//     // Edge case: No history = can't be follow-up
+//     if (!previousMessages || previousMessages.length === 0) {
+//         return { isFollowUp: false };
+//     }
+//     const validHistory = previousMessages.filter(m => m.content !== currentMessage);
+//     if (validHistory.length === 0) {
+//         return { isFollowUp: false };
+//     }
+//     const recentHistory = validHistory.slice(-6); 
+//     const conversationSnippet = recentHistory.map(m => `${m.role}: "${m.content}"`).join('\n');
 
-    const prompt = `You are a search query optimizer for a fashion e-commerce system.
-        Previous search: "${conversationSnippet}"
-        Current message: "${currentMessage}"
+//     const prompt = `You are a search query optimizer for a fashion e-commerce system.
+//         Previous search: "${conversationSnippet}"
+//         Current message: "${currentMessage}"
 
-        Task: Determine if this is a follow-up refinement, and create an optimal standalone query.
+//         Task: Determine if this is a follow-up refinement, and create an optimal standalone query.
 
-        REFINEMENT TYPES:
-        - PRICE: Budget changes ("cheaper", "under $50") 
-        - COLOR: Color changes ("in red", "make it blue", "actually black")
-        - STYLE: Vibe changes ("more casual", "formal version")
-        - GENERAL: Vague modifications ("something else", "different")
-        - NONE: Completely new search (different item/topic)
+//         REFINEMENT TYPES:
+//         - PRICE: Budget changes ("cheaper", "under $50") 
+//         - COLOR: Color changes ("in red", "make it blue", "actually black")
+//         - STYLE: Vibe changes ("more casual", "formal version")
+//         - GENERAL: Vague modifications ("something else", "different")
+//         - NONE: Completely new search (different item/topic)
 
-        QUERY MERGING RULES:
-        1. For COLOR refinements: Replace/override colors, don't append
-        Example: "red dress" + "actually blue" → "blue dress" (NOT "red dress actually blue")
-        2. For PRICE refinements: Add budget naturally
-        Example: "blazer" + "under $100" → "blazer under $100"
-        3. For STYLE refinements: Merge adjectives naturally
-        Example: "blazer" + "more casual" → "casual blazer"
-        4. For replacements (e.g., "actually", "no wait"): Fully replace the relevant part
-        5. Always create a query that sounds like a SINGLE Google Shopping search
+//         QUERY MERGING RULES:
+//         1. For COLOR refinements: Replace/override colors, don't append
+//         Example: "red dress" + "actually blue" → "blue dress" (NOT "red dress actually blue")
+//         2. For PRICE refinements: Add budget naturally
+//         Example: "blazer" + "under $100" → "blazer under $100"
+//         3. For STYLE refinements: Merge adjectives naturally
+//         Example: "blazer" + "more casual" → "casual blazer"
+//         4. For replacements (e.g., "actually", "no wait"): Fully replace the relevant part
+//         5. Always create a query that sounds like a SINGLE Google Shopping search
 
-        Respond with JSON:
-        {
-        "isFollowUp": boolean,
-        "refinementType": "price" | "color" | "style" | "general" | null,
-        "standaloneQuery": string
-    }`;
+//         Respond with JSON:
+//         {
+//         "isFollowUp": boolean,
+//         "refinementType": "price" | "color" | "style" | "general" | null,
+//         "standaloneQuery": string
+//     }`;
 
-    try {
-        const response = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
-            messages: [{
-                role: 'user' as const,
-                content: prompt
-            }],
-            response_format: { type: 'json_object' },
-            temperature: 0.1,  
-            max_tokens: 150  // Increased for standalone query generation
-        });
+//     try {
+//         const response = await openai.chat.completions.create({
+//             model: 'gpt-4o-mini',
+//             messages: [{
+//                 role: 'user' as const,
+//                 content: prompt
+//             }],
+//             response_format: { type: 'json_object' },
+//             temperature: 0.1,  
+//             max_tokens: 150  // Increased for standalone query generation
+//         });
 
-        const result = JSON.parse(response.choices[0].message.content || '{}');
+//         const result = JSON.parse(response.choices[0].message.content || '{}');
 
-        if (result.isFollowUp === true && result.refinementType) {
-            const validTypes = ['price', 'color', 'style', 'general'];
-            const refinementType = validTypes.includes(result.refinementType) 
-                ? result.refinementType 
-                : 'general';
+//         if (result.isFollowUp === true && result.refinementType) {
+//             const validTypes = ['price', 'color', 'style', 'general'];
+//             const refinementType = validTypes.includes(result.refinementType) 
+//                 ? result.refinementType 
+//                 : 'general';
 
-            return {
-                isFollowUp: true,
-                previousQuery: conversationSnippet,
-                refinementType,
-                standaloneQuery: result.standaloneQuery
-            };
-        }
+//             return {
+//                 isFollowUp: true,
+//                 previousQuery: conversationSnippet,
+//                 refinementType,
+//                 standaloneQuery: result.standaloneQuery
+//             };
+//         }
 
-        return { isFollowUp: false, standaloneQuery: result.standaloneQuery };
+//         return { isFollowUp: false, standaloneQuery: result.standaloneQuery };
 
-    } catch (error) {
-        console.error('AI follow-up detection failed:', error);
-        return { isFollowUp: false, standaloneQuery: currentMessage };
-    }
-}
+//     } catch (error) {
+//         console.error('AI follow-up detection failed:', error);
+//         return { isFollowUp: false, standaloneQuery: currentMessage };
+//     }
+// }
 
 
 export async function generateConversationTitle(

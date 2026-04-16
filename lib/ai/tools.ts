@@ -3,19 +3,45 @@ import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import { searchProducts } from '@/lib/search/serp';
 import { scoreProducts } from '../scoring/score-products';
-import { BUDGET_RANGES } from '../scoring/config';
+
+/**
+ * Removes heavy internal fields (title_embedding, scoreBreakdown) from a product object
+ * before it enters the model context. Do NOT apply to the execute return value — those
+ * fields must survive for DB writes and client-side interaction logging.
+ */
+export function stripInternalFields(product: Record<string, unknown>): Record<string, unknown> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { title_embedding, scoreBreakdown, ...rest } = product;
+    return rest;
+}
 
 export function createChatTools(userId: string, countryCode?: string) {
+    // Full product objects stored here for onFinish DB write path.
+    // execute() returns lean objects to the model; onFinish calls
+    // getStoredProducts() to retrieve full objects for DB storage.
+    interface StoredEntry {
+        query?: string;
+        itemsSearched?: Array<{ query: string; maxPrice?: number; gender?: string }>;
+        products: Record<string, unknown>[];
+    }
+    const productStore: StoredEntry[] = [];
+
     const searchProductsTool = tool({
         description: 'Use this tool when the user is looking for a specific clothing item, wants to browse a category, or has a specific shopping request (e.g., "red leather jacket", "cheap sneakers"). DO NOT use this tool if the user asks for a full multi-item outfit or general fashion advice.',
         inputSchema: z.object({
             query: z.string().describe('The optimized Google Shopping search query (e.g. "red leather jacket")'),
-            maxPrice: z.number().optional().describe('Maximum price filter for the search results, extracted from user intent or query (e.g. 100 for "under $100"). Only include if user specified a budget or a price.'),
+            maxPrice: z.number().optional().describe(
+                'Maximum price ceiling. Set when the user explicitly states an upper limit OR when their message implies they want cheaper results (e.g. "budget", "cheap", "affordable").\n\n' +
+                'FORBIDDEN — do NOT set maxPrice when the signal implies the user wants expensive items:\n' +
+                '- Brand names: "YSL", "Gucci", "Prada" → omit maxPrice (brand implies high price, a ceiling kills results)\n' +
+                '- Luxury/premium vibes: "luxury", "premium", "high-end", "designer" → omit maxPrice entirely\n\n' +
+                'If in doubt, omit. A missing maxPrice never hurts; a wrong ceiling removes the best results.'
+            ),
             gender: z.enum(['mens', 'womens', 'unisex']).optional().describe('Target demographic for the search, extracted from user intent (e.g. "mens", "womens", "unisex"). Only include if user specified a gender or demographic.')
         }),
         execute: async ({ query, maxPrice }) => {
             const supabase = await createClient();
-            console.log('🔍 [Tool] searchProducts called with:', { query, maxPrice });
+            console.log('[TOOL] searchProducts called with:', { query, maxPrice });
 
             const { data: userPrefs, error: userPrefsError } = await supabase
                 .from('users')
@@ -23,18 +49,13 @@ export function createChatTools(userId: string, countryCode?: string) {
                 .eq('id', userId)
                 .single();
             if (userPrefsError) {
-                console.error("Failed to fetch user preferences:", userPrefsError);
+                console.error("[TOOL] Failed to fetch user preferences:", userPrefsError);
                 throw new Error("Failed to fetch user preferences");
             }
 
-            const budgetRange = BUDGET_RANGES[userPrefs?.budget_range as keyof typeof BUDGET_RANGES] ?? BUDGET_RANGES.moderate;
-
-            const priceFilters = maxPrice ?
-                { price_max: maxPrice.toString() } :
-                {
-                    price_min: budgetRange.min > 0 ? budgetRange.min.toString() : undefined,
-                    price_max: budgetRange.max === Infinity ? undefined : budgetRange.max.toString(),
-                };
+            const priceFilters = maxPrice && maxPrice > 0
+                ? { price_max: maxPrice.toString() }
+                : {};
 
             const results = await searchProducts({
                 query: query,
@@ -47,15 +68,23 @@ export function createChatTools(userId: string, countryCode?: string) {
             const scoredProducts = await scoreProducts(results.products,
                 {
                     lifestyle_category: userPrefs.lifestyle_category || 'everyday',
-                    budget_range: userPrefs.budget_range || 'moderate',
+                    budget_range: userPrefs.budget_range || undefined,
                     preferred_merchants: userPrefs.preferred_merchants || [],
                     preference_embeddings: userPrefs.preference_embeddings || undefined,
                     learned_embedding: userPrefs.learned_embedding || undefined
                 },
                 query
             );
-            const topResults = scoredProducts.slice(0, 5); 
-            return { success: true, products: topResults, count: topResults.length, query };
+            const topFive = scoredProducts.slice(0, 5);
+
+            productStore.push({ query, products: topFive as unknown as Record<string, unknown>[] });
+
+            const clientProducts = topFive.map((p, index) => ({
+                rank: index + 1,
+                ...stripInternalFields(p as unknown as Record<string, unknown>),
+            }));
+            console.log('[PIPELINE] Client products to AI:', clientProducts.length);
+            return { success: true, products: clientProducts, count: clientProducts.length, query };
         }
     });
 
@@ -64,7 +93,13 @@ export function createChatTools(userId: string, countryCode?: string) {
         inputSchema: z.object({
             items: z.array(z.object({
                 query: z.string().describe('The Google Shopping search query for this specific item (e.g. "black lace crop top")'),
-                maxPrice: z.number().optional().describe('Maximum price filter for this specific item, extracted from user intent or query (e.g. 100 for "under $100"). Only include if user specified a budget or a price.'),
+                maxPrice: z.number().optional().describe(
+                    'Maximum price ceiling for this item. Set when the user explicitly states an upper limit OR when their message implies they want cheaper results (e.g. "budget", "cheap", "affordable").\n\n' +
+                    'FORBIDDEN — do NOT set maxPrice when the signal implies the user wants expensive items:\n' +
+                    '- Brand names: "YSL", "Gucci", "Prada" → omit maxPrice (brand implies high price, a ceiling kills results)\n' +
+                    '- Luxury/premium vibes: "luxury", "premium", "high-end", "designer" → omit maxPrice entirely\n\n' +
+                    'If in doubt, omit. A missing maxPrice never hurts; a wrong ceiling removes the best results.'
+                ),
                 gender: z.enum(['mens', 'womens', 'unisex']).optional().describe('Target demographic for this specific item, extracted from user intent (e.g. "mens", "womens", "unisex"). Only include if user specified a gender or demographic.'),
             })).describe('List of items to search for to build this outfit.')
         }),
@@ -82,15 +117,10 @@ export function createChatTools(userId: string, countryCode?: string) {
                 throw new Error("Failed to fetch user preferences");
              }
 
-            const budgetRange = BUDGET_RANGES[userPrefs?.budget_range as keyof typeof BUDGET_RANGES] ?? BUDGET_RANGES.moderate;
-
             const searchPromises = items.map(item => {
-                const priceFilters = item.maxPrice ?
-                    { price_max: item.maxPrice.toString() } :
-                    {
-                        price_min: budgetRange.min > 0 ? budgetRange.min.toString() : undefined,
-                        price_max: budgetRange.max === Infinity ? undefined : budgetRange.max.toString(),
-                    };
+                const priceFilters = item.maxPrice && item.maxPrice > 0
+                    ? { price_max: item.maxPrice.toString() }
+                    : {};
 
                 return searchProducts({
                     query: item.query,
@@ -114,15 +144,26 @@ export function createChatTools(userId: string, countryCode?: string) {
 
             const combinedProducts = scoredResults.flatMap(result => {
                 if (result.length > 0) {
-                    return [result[0]];  
+                    return [result[0]];
                 }
                 return [];
             });
-            return { 
-                success: true, 
-                outfitGenerated: true, 
-                products: combinedProducts, 
-                count: combinedProducts.length, 
+
+            // Store full objects — onFinish reads these for DB write
+            productStore.push({ itemsSearched: items, products: combinedProducts as unknown as Record<string, unknown>[] });
+
+            // Lean objects for model — rank reflects category order (top → bottom → shoes → accessories)
+            const clientProducts = combinedProducts.map((p, index) => {
+                return {
+                    rank: index + 1,
+                    ...stripInternalFields(p as unknown as Record<string, unknown>),
+                };
+            });
+            return {
+                success: true,
+                outfitGenerated: true,
+                products: clientProducts,
+                count: clientProducts.length,
                 itemsSearched: items
             };
         }
@@ -130,6 +171,7 @@ export function createChatTools(userId: string, countryCode?: string) {
 
     return {
         searchProducts: searchProductsTool,
-        generateOutfit: outfitTool
+        generateOutfit: outfitTool,
+        getStoredProducts: () => productStore,
     };
 }

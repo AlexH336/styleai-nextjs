@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import type { UIMessage } from "ai";
 import { type ChatMode } from "@/app/chat/actions";
 import MessageBubble from "./MessageBubble";
 import ChatInput from "./ChatInput";
 import StylePicker from "./StylePicker";
-import { Sparkles } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface ChatWindowProps {
@@ -21,10 +21,14 @@ interface ChatWindowProps {
   inputDisabled?: boolean;
   conversationId?: string;
   userId: string;
+  hasInteractions?: boolean;
 }
 
-export default function ChatWindow({ messages, onSendMessage, isLoading, showStylePicker, onStylePickerComplete, onStylePickerSkip, inputDisabled, conversationId, userId }: ChatWindowProps) {
+export default function ChatWindow({ messages, onSendMessage, isLoading, showStylePicker, onStylePickerComplete, onStylePickerSkip, inputDisabled, conversationId, userId, hasInteractions }: ChatWindowProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  const showColdStartBanner = !hasInteractions && !bannerDismissed && messages.length > 0;
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -104,6 +108,29 @@ export default function ChatWindow({ messages, onSendMessage, isLoading, showSty
                 </motion.div>
               )}
 
+              {/* Cold-start banner — shown until user has liked/clicked a product */}
+              <AnimatePresence>
+                {showColdStartBanner && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="flex items-start gap-3 px-4 py-3 rounded-xl bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 text-sm text-cyan-800 dark:text-cyan-300"
+                  >
+                    <Sparkles className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span className="flex-1">Like or click products to teach StyleAI your taste — recommendations improve with every interaction.</span>
+                    <button
+                      onClick={() => setBannerDismissed(true)}
+                      aria-label="Dismiss"
+                      className="shrink-0 p-0.5 rounded hover:bg-cyan-100 dark:hover:bg-cyan-800 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               {/* Message List */}
               <AnimatePresence mode="popLayout">
                 {messages.map((message, index) => (
@@ -115,6 +142,7 @@ export default function ChatWindow({ messages, onSendMessage, isLoading, showSty
                     isLoading={isLoading}
                     conversationId={conversationId}
                     userId={userId}
+                    hasInteractions={hasInteractions}
                   />
                 ))}
               </AnimatePresence>
@@ -127,7 +155,7 @@ export default function ChatWindow({ messages, onSendMessage, isLoading, showSty
       </div>
 
       {/* Input Area */}
-      <ChatInput onSendMessage={onSendMessage} disabled={isLoading || inputDisabled} />
+      <ChatInput onSendMessage={onSendMessage} disabled={inputDisabled} />
     </div>
   );
 }

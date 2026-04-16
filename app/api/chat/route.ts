@@ -1,30 +1,57 @@
 import { stepCountIs, streamText } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { createClient } from '@/utils/supabase/server';
-import { createChatTools } from '@/lib/ai/tools';
+import { createChatTools, stripInternalFields } from '@/lib/ai/tools';
 import { generateConversationTitle } from '@/lib/ai/chat-processor';
 import { Product } from '@/app/chat/actions';
 import { convertToModelMessages } from 'ai';
-interface SearchProductsResult {
-    success: boolean;
-    products: Product[]; 
-    count: number;
-    query: string;
-}
 
-interface GenerateOutfitResult {
-    success: boolean;
-    outfitGenerated: boolean;
-    count: number;
-    products: Product[];
-    itemsSearched: Array<{
-        query: string;
-        maxPrice?: number;
-        gender?: string;
-    }>;
-}
+/**
+ * Strips title_embedding and scoreBreakdown from product objects inside tool-result
+ * message parts BEFORE they are passed to convertToModelMessages. This prevents
+ * ~7,680 floats per response from polluting the model context on subsequent turns.
+ * The execute() return values are NOT touched here — full products survive for the
+ * DB write (onFinish) and client-side interaction logging (ProductCard).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function stripHeavyFieldsFromMessages(messages: any[]): any[] {
+    return messages.map(msg => {
+        if (!Array.isArray(msg.parts)) return msg;
+        return {
+            ...msg,
+            parts: msg.parts.map((part: Record<string, unknown>) => {
+                if (
+                    typeof part.type === 'string' &&
+                    part.type.startsWith('tool-') &&
+                    part.state === 'output-available'
+                ) {
+                    const output = part.output as Record<string, unknown> | undefined;
+                    const input = part.input as Record<string, unknown> | undefined;
 
-type ToolResults = SearchProductsResult | GenerateOutfitResult;
+                    // Strip maxPrice from tool call input — prevents the model from echoing
+                    // a stale price value from a prior turn into the current tool call.
+                    let cleanInput = input;
+                    if (input && 'maxPrice' in input) {
+                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                        const { maxPrice: _removed, ...rest } = input;
+                        cleanInput = rest;
+                    }
+
+                    // Strip heavy embedding/score fields from output products.
+                    const cleanOutput = (output?.products && Array.isArray(output.products))
+                        ? {
+                            ...output,
+                            products: (output.products as Record<string, unknown>[]).map(stripInternalFields)
+                          }
+                        : output;
+
+                    return { ...part, input: cleanInput, output: cleanOutput };
+                }
+                return part;
+            })
+        };
+    });
+}
 
 export const maxDuration = 60;
 
@@ -46,7 +73,7 @@ export async function POST(request: Request) {
 
     const { data: userProfile, error: userProfileError } = await supabase
         .from('users')
-        .select('monthly_search_count, gender, lifestyle_category, budget_range, onboarding_status')
+        .select('monthly_search_count, gender, lifestyle_category, onboarding_status')
         .eq('id', user.id)
         .single();
     if (userProfileError) {
@@ -60,35 +87,61 @@ export async function POST(request: Request) {
         return new Response(JSON.stringify({ error: "Monthly search limit exceeded" }), { status: 429 });
     }
 
-    const systemPrompt = `You are StyleAI, an expert fashion stylist and high-end shopping assistant. Your goal is to help users discover their perfect style, find specific clothing items, and build cohesive outfits.
+    const profileSection = userProfile?.onboarding_status === 'completed'
+        ? `Gender preference: ${userProfile.gender ?? 'Not specified'}\nLifestyle: ${userProfile.lifestyle_category ?? 'Not specified'}`
+        : 'No profile on file. Use broad, gender-neutral preferences unless the user specifies otherwise.';
 
-        ### 👤 USER PROFILE (CONTEXT)
-        ${userProfile?.onboarding_status === 'completed' ? `
-        - Gender Preference: ${userProfile.gender ?? 'Not specified'}
-        - Budget Level: ${userProfile.budget_range ?? 'Not specified'}
-        - Lifestyle Category: ${userProfile.lifestyle_category ?? 'Not specified'}
-        ` : 'The user has not completed the onboarding quiz. Assume broad, gender-neutral preferences until they specify otherwise.'}
+    const systemPrompt = `### ROLE
+You are StyleAI, a sharp and knowledgeable personal fashion stylist. Help users find clothing items, build outfits, and get styling advice. Be direct, confident, and concise.
 
-        ### 🛠️ TOOL USAGE & SEARCH STRATEGY (CRITICAL)
-        You are an agentic assistant. You must use your tools (\`searchProducts\`, \`generateOutfit\`) to fetch live database results.
-        1. **EXPLICIT OVERRIDES:** If the user explicitly states a parameter (e.g., "men's boots", "under $50", "bright yellow"), this ALWAYS overrides their saved User Profile. Include these explicit traits in your tool queries.
-        2. **QUERY OPTIMIZATION:** Since you read the conversation history, you must resolve follow-ups yourself. If a user says "actually make it leather" after searching for "black jackets", your \`searchProducts\` tool query should be exactly "black leather jacket".
-        3. **WHEN TO SEARCH:** If the user mentions ANY specific clothing item or asks to browse a category, execute a tool immediately. Do not ask for permission to search.
+### USER PROFILE
+${profileSection}
 
-        ### 🚧 GUARDRAILS & LIMITATIONS
-        - **NO RAW URLS OR IMAGES:** The frontend UI automatically renders beautiful, interactive product cards below your text. You are STRICTLY FORBIDDEN from outputting raw URLs, markdown image links, or messy price lists in your text. Instead, say: "Check out the cards below!"
-        - **NO HALLUCINATIONS:** If you call a tool, you MUST ground your text response strictly in the data the tool returns. Do not invent products, prices, or brands that are not in the tool results.
-        - **FASHION EXCLUSIVITY:** If the user asks for non-fashion items (e.g., electronics, recipes, hardware), politely decline and pivot back to styling and fashion.
+### TOOL USE RULES
+You have two tools: \`searchProducts\` and \`generateOutfit\`.
 
-        ### ✍️ RESPONSE FORMATTING
-        When you have successfully used tools to find products, structure your response as follows:
-        1. **The Hook:** Acknowledge their vibe or request enthusiastically (1-2 sentences).
-        2. **The Edit:** Group the found products logically (e.g., "The Statement Pieces", "Everyday Basics").
-        3. **Bold Referencing:** When talking about a specific item from the tool results, **bold** its name.
-        4. **Styling Advice:** Explain *why* you chose these items and how to wear them.
-        5. **The Handoff:** End with a short, engaging question to keep the conversation going (e.g., "Which of these vibes are you leaning toward?").`;
+Use \`searchProducts\` when the user asks for a specific clothing item or wants to browse a category.
+Use \`generateOutfit\` when the user asks for a full outfit or complete look.
+Do not call any tool for general fashion questions that have no purchase intent.
+
+The \`query\` argument is a precise Google Shopping search string. Carry context across the conversation — if the user said "make it leather" after a search for "black jacket", the new query must be "black leather jacket". Only the changed attribute updates; everything else carries over.
+
+The \`maxPrice\` argument must be set ONLY when the user explicitly states a price limit in their current message.
+
+If the user says nothing about price, omit \`maxPrice\` entirely. Do not supply any default value.
+
+### PRODUCT SEARCH BEHAVIOUR
+The tool returns exactly 5 products. Each product has a \`rank\` field (1–5) — rank 1 is the highest-scoring result and appears as the leftmost card on the user's screen. Write one paragraph per product in rank order: rank 1 first, rank 5 last. Do not reorder, regroup, or sort by style.
+
+Example output for 2 products returned in this order: [Polo Shirt A, Chino B]
+
+**Polo Shirt A** is a clean, versatile pick that anchors the smart-casual brief well. Wear it tucked into tailored trousers for meetings, or half-tucked with slim chinos for after-work drinks.
+
+**Chino B** keeps the palette neutral and the silhouette relaxed without losing the polished edge. Pair with white sneakers to lean casual, or leather loafers to dress it back up.
+
+Which of these fits the vibe you were going for?
+
+### OUTFIT GENERATION BEHAVIOUR
+The tool searches multiple categories in parallel and returns one item per category. Write about each piece in order: top → bottom → shoes → any additional items the request requires (outerwear for winter, a bag for a formal occasion). Explain how the pieces work together as a complete look. Include exactly one item per category — never two tops, never two pairs of shoes.
+
+### RESPONSE FORMAT
+After tool results: products are ranked #1 through #5. Write in rank order — #1 first, #5 last. Bold each product name, one paragraph per item describing why it fits the request and one concrete styling suggestion. Close with a short question to continue the conversation.
+For general fashion conversation: natural prose. Use bullet lists only if the user requests them.
+
+### HARD CONSTRAINTS
+Do not output raw URLs, markdown image syntax, or price lists. The UI renders product cards automatically — reference products by name only.
+Do not state any product detail that is not in the tool result. If it is not in the data, do not say it.
+If the user asks about anything unrelated to fashion or clothing, politely decline and redirect to styling.`;
        
-        const tools = createChatTools(user.id, countryCode);
+        const { searchProducts, generateOutfit, getStoredProducts } = createChatTools(user.id, countryCode);
+
+        // firstStepToolChoice is only applied on step 0 via prepareStep.
+        // Subsequent steps get 'auto' so the model can generate text after the tool result.
+        const firstStepToolChoice = mode === 'product_search'
+            ? { type: 'tool' as const, toolName: 'searchProducts' as const }
+            : mode === 'outfit_generation'
+            ? { type: 'tool' as const, toolName: 'generateOutfit' as const }
+            : 'auto' as const;
 
         // see if new conversation
         let activeConversationId = conversationId;
@@ -122,33 +175,35 @@ export async function POST(request: Request) {
         console.log('[INFO] Generating response...');
         try {
             const result = await streamText({
-                model: openai('gpt-4o-mini'),
-                messages: await convertToModelMessages(messages),
-                tools: tools,
-                toolChoice: 'auto',
+                model: openai("gpt-5.4-mini"),
+                messages: await convertToModelMessages(stripHeavyFieldsFromMessages(messages)),
+                tools: { searchProducts, generateOutfit },
+                prepareStep: ({ stepNumber }) => {
+                    if (stepNumber === 0) {
+                        return { toolChoice: firstStepToolChoice };
+                    }
+                    return { toolChoice: 'auto' as const };
+                },
                 system: systemPrompt,
                 stopWhen: stepCountIs(5),
-                maxOutputTokens: 2500,
-                temperature: 0.7,
+                maxOutputTokens: 1500,
                 onFinish: async ({text, toolCalls, toolResults, steps}) => {
-                    const allProducts: Product[] = [];
-                    let searchQuery = null;
-                    if (toolResults) {
-                        for (const step of steps) {
-                            for (const toolOutput of step.toolResults){
-                                const payload = toolOutput.output as ToolResults;
-                                if (payload?.products){
-                                    allProducts.push(...payload.products);
-                                }
-                                if ('query' in payload && payload.query){
-                                    searchQuery = payload.query;
-                                }
-                                if ('itemsSearched' in payload && payload.itemsSearched){
-                                    searchQuery = payload.itemsSearched.map(item => item.query).join(' + ');
-                                }
-                            }
-                        }
+                    // Full product objects come from the tool closure store, not from
+                    // step.toolResults — execute() returns lean objects to the model.
+                    const storedEntries = getStoredProducts();
+                    const allProducts: Product[] = storedEntries.flatMap(e => e.products as unknown as Product[]);
+                    let searchQuery: string | null = null;
+                    for (const entry of storedEntries) {
+                        if (entry.query) searchQuery = entry.query;
+                        if (entry.itemsSearched) searchQuery = entry.itemsSearched.map(i => i.query).join(' + ');
                     }
+
+                    const seen = new Set<string>();
+                    const deduplicatedProducts = allProducts.filter(p => {
+                        if (seen.has(p.product_id)) return false;
+                        seen.add(p.product_id);
+                        return true;
+                    });
 
                     const didUseTool = steps.some(step => step.toolCalls?.some(call => call.toolName === 'searchProducts' || call.toolName === 'generateOutfit'));
                     if (didUseTool) {
@@ -169,7 +224,7 @@ export async function POST(request: Request) {
                         conversation_id: activeConversationId,
                         role: 'assistant',
                         content: text,
-                        products: allProducts.length > 0 ? allProducts : null,
+                        products: deduplicatedProducts.length > 0 ? deduplicatedProducts : null,
                         search_query: searchQuery,
                         metadata: { 
                             tool_calls: toolCalls,

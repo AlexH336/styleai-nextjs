@@ -54,12 +54,31 @@ interface CleanProduct{
 export async function searchProducts({ query, filters = {}, supabaseClient, countryCode }: SearchParams) {
     const supabase = supabaseClient || await createClient();
 
+    // Substring match — short enough strings are safe for all entries here except "wish"
     const blockedMerchants = [
         "temu",
         "shein",
-        "wish",
         "aliexpress",
-    ]
+        "dhgate",
+        "lightinthebox",
+        "rosegal",
+        "zaful",
+        "romwe",
+        "boohoo",
+        "fashionnova",
+        "missguided",
+        "prettylittlething",
+        "joom",
+        "banggood",
+        // Marketplaces that surface high-volume dropshipping listings in clothing searches.
+        // Walmart blocks all Walmart results including legitimate branded products — acceptable
+        // tradeoff until the scoring engine (WS4) handles quality at the ranking level.
+        "ebay",
+        "walmart",
+    ];
+    // Exact match only — "wish" as a substring would incorrectly block WishTrend,
+    // a legitimate fashion/beauty retailer on Google Shopping.
+    const blockedMerchantsExact = ["wish"];
 
     const normalizedKey = `${query.trim().toLowerCase()}-${JSON.stringify(filters)}`;
     const queryHash = generateHash(normalizedKey);
@@ -76,9 +95,8 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
         const cachedResults = exactHit.results as CleanProduct[];
         products = cachedResults;
         productSource = 'exact_cache';
-        console.log('✅ Exact cache hit for:', query);
-        console.log('🔗 Cached product sample link:', products[0]?.link);
-    } else if (!filters.price_max && !filters.price_min) {
+        console.log('[CACHE] Tier 1 exact hit for:', query);
+    } else if ((!filters.price_max || filters.price_max === '0') && (!filters.price_min || filters.price_min === '0')) {
         queryVector = await generateEmbedding(`Fashion search: ${query}`);
         const { data: semanticHits, error: rpcError } = await supabase.rpc('hybrid_search_rrf', {
             p_query_embedding: queryVector,
@@ -86,31 +104,25 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
             p_match_threshold: 0.70,
             p_match_count: 3
         });
-        
-        console.log('🔍 RPC Response:', { 
-            hasData: !!semanticHits, 
-            dataLength: semanticHits?.length || 0,
-            error: rpcError,
-            sampleHit: semanticHits?.[0] ? { query: semanticHits[0].query_text, similarity: semanticHits[0].similarity } : null
-        });
-        
-        if (semanticHits && semanticHits.length > 0) {
-            console.log('🔍 Semantic matches found:', semanticHits.map((hit: {query_text: string; similarity: number}) => ({
-                query: hit.query_text,
-                similarity: (hit.similarity * 100).toFixed(1) + '%'
-            })));
-        } else {
-            console.log('❌ No semantic matches above 70% threshold');
+
+        if (rpcError) {
+            console.error('[ERROR] Semantic cache RPC failed:', rpcError.message);
         }
-        
+
+        if (semanticHits && semanticHits.length > 0) {
+            const topHit = semanticHits[0] as { query_text: string; similarity: number };
+            console.log(`[CACHE] Tier 2 semantic candidates: ${semanticHits.length} — top match: "${topHit.query_text}" (${(topHit.similarity * 100).toFixed(1)}%)`);
+        } else {
+            console.log('[CACHE] No semantic matches above 70% threshold — proceeding to API');
+        }
+
         products = semanticHits?.[0]?.results as CleanProduct[] ?? [];
         if (products.length > 0) {
             productSource = 'semantic_cache';
-            console.log('✅ Using semantic cache for:', query);
-            console.log('🔗 Semantic cached product sample link:', products[0]?.link);
+            console.log('[CACHE] Tier 2 semantic hit for:', query);
         }
     } else {
-        console.log('Strict price filter detected. Bypassing semantic cache.');
+        console.log('[INFO] Price filter active — bypassing semantic cache for:', query);
         queryVector = await generateEmbedding(`Fashion search: ${query}`);
     }
 
@@ -129,9 +141,9 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
 
     if (products.length === 0) {    
         const response = await fetch(`https://serpapi.com/search.json?${params.toString()}`);
+        console.log(`[INFO] SerpAPI response status: ${response.url} for query: "${query}"`);
         const data = await response.json();
         const rawProducts = data.shopping_results || [];
-        console.log('📦 Sample SerpAPI product:', JSON.stringify(rawProducts[0], null, 2));
         const cleanData = rawProducts.map((item: RawProduct) => ({
             product_id: item.product_id,
             title: item.title,
@@ -147,14 +159,13 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
             old_price: item.old_price,
             tag: item.tag,
         }));
-        console.log('🔗 Sample cleaned product link:', cleanData[0]?.link);
         products = cleanData;
         productSource = 'api';
-        console.log('📡 Fetched from SerpAPI:', products.length, 'products');
+        console.log('[INFO] SerpAPI returned', products.length, 'products for:', query);
     }
 
     if (products.length === 0) {
-        console.warn('⚠️ No products found for query:', query);
+        console.warn('[WARN] No products found for query:', query);
         return {
             products: [],
             hasPreferences: false,
@@ -162,13 +173,15 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
         };
     }
 
-    const merchantFilter = (data: CleanProduct[], blockList: string[]) => {
-    return data.filter((item: CleanProduct) => {
-        const merchantName = (item.merchant || '').toLowerCase();
-        return !blockList.some(blocked => merchantName.includes(blocked));
+    const merchantFilter = (data: CleanProduct[]) => {
+        return data.filter((item: CleanProduct) => {
+            const merchantName = (item.merchant || '').toLowerCase();
+            const blockedBySubstring = blockedMerchants.some(blocked => merchantName.includes(blocked));
+            const blockedByExact = blockedMerchantsExact.some(blocked => merchantName === blocked);
+            return !blockedBySubstring && !blockedByExact;
         });
-    }
-    let filteredData = merchantFilter(products, blockedMerchants);
+    };
+    let filteredData = merchantFilter(products);
 
     if (filters.price_min) {
         const minBudget = parseFloat(filters.price_min);
@@ -180,42 +193,56 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
     if (filters.price_max) {
         const maxBudget = parseFloat(filters.price_max);
         filteredData = filteredData.filter(p =>
-             p.extracted_price === undefined || p.extracted_price <= maxBudget
+            p.extracted_price === undefined || p.extracted_price <= maxBudget
         );
-}
 
-    console.log('🔗 After merchant filter, sample link:', filteredData[0]?.link);
+        // Dynamic floor: prevent implausibly cheap products appearing in high-budget searches.
+        // Example: maxPrice = 300 → floor = 90 → a $20 product is filtered out.
+        // No floor applied when maxPrice ≤ 100 to avoid over-filtering low-budget searches.
+        const minFloor = maxBudget > 100 ? maxBudget * 0.3 : 0;
+        if (minFloor > 0) {
+            filteredData = filteredData.filter(p =>
+                p.extracted_price === undefined || p.extracted_price >= minFloor
+            );
+        }
+
+        // Remove products with no parseable price when a price ceiling is active —
+        // an unpriceable product is unreliable to recommend in a price-constrained search.
+        filteredData = filteredData.filter(p => p.extracted_price !== undefined);
+    }
+
+    console.log(`[INFO] After merchant filter: ${filteredData.length} products remaining`);
 
     if (productSource === 'api' && filteredData.length > 0) {
-        console.log(`Generating batch embeddings for ${filteredData.length} filtered products...`);
+        console.log(`[INFO] Generating embeddings for ${filteredData.length} products...`);
         const titles = filteredData.map(product => product.title);
         const embeddings = await createBatchEmbeddings(titles);
         filteredData = filteredData.map((product, index) => ({
             ...product,
             title_embedding: embeddings[index]
         }));
-        console.log(`[SUCCESS] Generated ${embeddings.length} embeddings in batch`);
+        console.log(`[SUCCESS] Generated ${embeddings.length} embeddings`);
     }
-    
+
     const finalResults = filteredData.slice(0, 10);
-    console.log('🔗 Final results, sample link:', finalResults[0]?.link);
 
     // save results to cache
     if (finalResults.length > 0 && productSource === 'api') {
-        console.log('💾 Caching', filteredData.length, 'raw products');
+        console.log(`[INFO] Writing ${filteredData.length} products to cache for: "${query}"`);
         supabase
         .from('search_cache')
         .insert({
             query_text: query,
             query_hash: queryHash,
             query_embedding: queryVector!,
-            results: filteredData, 
+            results: filteredData,
         })
         .then(({ error }) => {
-            if (error) console.error("Cache write failed:", error);
+            if (error) console.error('[ERROR] Cache write failed:', error.message);
+            else console.log(`[SUCCESS] Cached ${filteredData.length} products for: "${query}"`);
         });
     } else if (finalResults.length > 0) {
-        console.log('⏭️ Skipping cache write, source:', productSource);
+        console.log(`[INFO] Skipping cache write — source: ${productSource}`);
     }
     
     // Return results with metadata

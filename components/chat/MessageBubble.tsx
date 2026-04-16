@@ -19,9 +19,10 @@ interface MessageBubbleProps {
   isLoading?: boolean;
   conversationId?: string;
   userId: string;
+  hasInteractions?: boolean;
 }
 
-export default function MessageBubble({ message, isLast, isLoading, conversationId, userId }: MessageBubbleProps) {
+export default function MessageBubble({ message, isLast, isLoading, conversationId, userId, hasInteractions }: MessageBubbleProps) {
   const isAI = message.role === "assistant";
   const [isCopied, setIsCopied] = useState(false);
 
@@ -129,12 +130,12 @@ export default function MessageBubble({ message, isLast, isLoading, conversation
                     ))
                   : products.map((product, i) => (
                       <motion.div
-                        key={product.product_id ?? i}
+                        key={product.product_id ?? `${product.title ?? 'p'}-${product.merchant ?? ''}-${i}`}
                         initial={{ opacity: 0, scale: 0.95 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ duration: 0.2, delay: i * 0.04, ease: [0.25, 0.1, 0.25, 1] }}
                       >
-                        <ProductCard product={product} conversationId={conversationId} userId={userId} />
+                        <ProductCard product={product} conversationId={conversationId} userId={userId} hasInteractions={hasInteractions ?? false} rank={i + 1} />
                       </motion.div>
                     ))
                 }

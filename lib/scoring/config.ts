@@ -7,6 +7,14 @@ export const SCORING_WEIGHTS = {
     SEMANTIC_MATCH: 8,
 };
 
+// Derived from SCORING_WEIGHTS — update here automatically if weights change.
+// LIFESTYLE_MATCH + RATING_HIGH + PREFERRED_MERCHANT + SEMANTIC_MATCH (semantic max = weight × 1.0)
+export const MAX_RAW_SCORE =
+    SCORING_WEIGHTS.LIFESTYLE_MATCH +
+    SCORING_WEIGHTS.RATING_HIGH +
+    SCORING_WEIGHTS.PREFERRED_MERCHANT +
+    SCORING_WEIGHTS.SEMANTIC_MATCH;
+
 export const BUDGET_RANGES = {
     budget: { min: 0, max: 50 },
     moderate: { min: 50, max: 150 },

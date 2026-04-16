@@ -15,9 +15,10 @@ interface ChatPageProps {
   user: User;
   conversations: Conversation[];
   hasStylePreferences: boolean;
+  hasInteractions: boolean;
 }
 
-export default function ChatPage({ user, conversations, hasStylePreferences }: ChatPageProps) {
+export default function ChatPage({ user, conversations, hasStylePreferences, hasInteractions }: ChatPageProps) {
 
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [showStylePicker, setShowStylePicker] = useState(!hasStylePreferences);
@@ -75,7 +76,7 @@ export default function ChatPage({ user, conversations, hasStylePreferences }: C
         parts: (msg.products && msg.products.length > 0
           ? [
               { type: 'text', text: msg.content },
-              { type: 'tool-searchProducts', toolCallId: `history-${msg.id}`, state: 'output-available', output: { products: msg.products } }
+              { type: 'tool-searchProducts', toolCallId: `history-${msg.id}`, state: 'output-available', input: {}, output: { products: msg.products } }
             ]
           : [{ type: 'text', text: msg.content }]
       ) as UIMessage['parts']
@@ -222,6 +223,7 @@ export default function ChatPage({ user, conversations, hasStylePreferences }: C
           inputDisabled={showStylePicker && messages.length === 0}
           conversationId={activeChatId ?? undefined}
           userId={user.id}
+          hasInteractions={hasInteractions}
         />
       </div>
     </div>

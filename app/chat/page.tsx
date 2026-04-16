@@ -20,7 +20,7 @@ export default async function Page({ children }: { children: React.ReactNode }) 
 
   const {data: profileData, error: profileError} = await supabase
   .from('users')
-  .select('full_name, gender, lifestyle_category, budget_range, avatar_url, email, id')
+  .select('full_name, gender, lifestyle_category, budget_range, avatar_url, email, id, learned_embedding')
   .eq('id', data.user.id)
   .single();
 
@@ -35,11 +35,12 @@ export default async function Page({ children }: { children: React.ReactNode }) 
     .not('preference_embeddings', 'is', null);
 
   const hasStylePreferences = (prefCount ?? 0) > 0;
+  const hasInteractions = profileData.learned_embedding !== null;
 
   return (
     <ProfileProvider profile={profileData}>
   <>
-    <ChatPage user={data.user} conversations={conversationList} hasStylePreferences={hasStylePreferences} />
+    <ChatPage user={data.user} conversations={conversationList} hasStylePreferences={hasStylePreferences} hasInteractions={hasInteractions} />
     <OnboardingGate onboarding_status={onboardingStatus} />
     {children}
   </>
