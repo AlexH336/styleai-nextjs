@@ -61,6 +61,7 @@ export async function POST(request: Request) {
 
     const lastPart = messages.at(-1)?.parts?.find((p: {type: string}) => p.type === 'text');
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const lastUserMessage = (lastPart as any)?.text ?? '';
     const countryCode = request.headers.get('x-vercel-ip-country') ?? 'us';
 
@@ -104,7 +105,12 @@ Use \`searchProducts\` when the user asks for a specific clothing item or wants 
 Use \`generateOutfit\` when the user asks for a full outfit or complete look.
 Do not call any tool for general fashion questions that have no purchase intent.
 
-The \`query\` argument is a precise Google Shopping search string. Carry context across the conversation — if the user said "make it leather" after a search for "black jacket", the new query must be "black leather jacket". Only the changed attribute updates; everything else carries over.
+The \`query\` argument is a precise Google Shopping search string.
+
+**Search query context rules:**
+- **Refining the same product** (colour, material, style modifier): carry over all prior attributes. "Make it leather" after "black jacket" → query is "black leather jacket".
+- **New product category**: start completely fresh. Do NOT append the prior product's name or nouns. "Find me a top to wear with it" after "beige cargo pants" → query is "fitted top womens". Never "fitted top womens beige cargo pants".
+Inherit only attributes that describe the *new item*, never the prior one.
 
 The \`maxPrice\` argument must be set ONLY when the user explicitly states a price limit in their current message.
 
@@ -187,7 +193,7 @@ If the user asks about anything unrelated to fashion or clothing, politely decli
                 system: systemPrompt,
                 stopWhen: stepCountIs(5),
                 maxOutputTokens: 1500,
-                onFinish: async ({text, toolCalls, toolResults, steps}) => {
+                onFinish: async ({text, toolCalls, toolResults, steps, totalUsage}) => {
                     // Full product objects come from the tool closure store, not from
                     // step.toolResults — execute() returns lean objects to the model.
                     const storedEntries = getStoredProducts();
@@ -205,6 +211,15 @@ If the user asks about anything unrelated to fashion or clothing, politely decli
                         return true;
                     });
 
+                    // Strip title_embedding + scoreBreakdown before writing to DB —
+                    // these are only needed during the in-memory scoring pass.
+                    const cleanProducts = deduplicatedProducts.map(
+                        p => stripInternalFields(p as unknown as Record<string, unknown>)
+                    );
+
+                    // Count live SerpAPI calls (cache hits don't count).
+                    const totalSerpCalls = storedEntries.reduce((acc, e) => acc + (e.serpCallCount ?? 0), 0);
+
                     const didUseTool = steps.some(step => step.toolCalls?.some(call => call.toolName === 'searchProducts' || call.toolName === 'generateOutfit'));
                     if (didUseTool) {
                         const {error} = await supabase.rpc('increment_monthly_search_count');
@@ -219,14 +234,18 @@ If the user asks about anything unrelated to fashion or clothing, politely decli
                         if (titleError) {
                             console.error("Error updating conversation title:", titleError);
                         }
-                }
+                    }
+
                     const { error: messageError } = await supabase.from('messages').insert({
                         conversation_id: activeConversationId,
                         role: 'assistant',
                         content: text,
-                        products: deduplicatedProducts.length > 0 ? deduplicatedProducts : null,
+                        products: cleanProducts.length > 0 ? cleanProducts : null,
                         search_query: searchQuery,
-                        metadata: { 
+                        prompt_tokens: totalUsage?.inputTokens ?? null,
+                        completion_tokens: totalUsage?.outputTokens ?? null,
+                        serp_calls: totalSerpCalls,
+                        metadata: {
                             tool_calls: toolCalls,
                             tool_results: toolResults
                         }
@@ -234,7 +253,7 @@ If the user asks about anything unrelated to fashion or clothing, politely decli
                     if (messageError) {
                         console.error("Error saving assistant message:", messageError);
                     }
-                    console.log('[INFO] Stream finished | text length:', text.length, '| tool calls:',steps.reduce((acc, s) => acc + (s.toolCalls?.length ?? 0), 0));
+                    console.log('[INFO] Stream finished | text length:', text.length, '| prompt tokens:', totalUsage?.inputTokens, '| completion tokens:', totalUsage?.outputTokens, '| serp calls:', totalSerpCalls);
             }
             });
             console.log('[INFO] Sending response stream');

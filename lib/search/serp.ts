@@ -51,6 +51,13 @@ interface CleanProduct{
     title_embedding?: number[];
 }
 
+function extractGender(query: string): string | null {
+    const lower = query.toLowerCase();
+    if (/\bwomens?\b|\bwomen's\b|\bfemale\b/.test(lower)) return 'womens';
+    if (/\bmens?\b|\bmen's\b|\bmale\b/.test(lower)) return 'mens';
+    return null;
+}
+
 export async function searchProducts({ query, filters = {}, supabaseClient, countryCode }: SearchParams) {
     const supabase = supabaseClient || await createClient();
 
@@ -86,7 +93,7 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
     let productSource: 'exact_cache' | 'semantic_cache' | 'api' | null = null;
     const {data: exactHit} = await supabase
     .from('search_cache')
-    .select('results')
+    .select('id, results')
     .eq('query_hash', queryHash)
     .single();
 
@@ -96,12 +103,14 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
         products = cachedResults;
         productSource = 'exact_cache';
         console.log('[CACHE] Tier 1 exact hit for:', query);
+        supabase.rpc('increment_cache_hit_count', { p_cache_id: exactHit.id })
+            .then(({ error }) => { if (error) console.error('[CACHE] hit_count increment failed:', error.message); });
     } else if ((!filters.price_max || filters.price_max === '0') && (!filters.price_min || filters.price_min === '0')) {
         queryVector = await generateEmbedding(`Fashion search: ${query}`);
-        const { data: semanticHits, error: rpcError } = await supabase.rpc('hybrid_search_rrf', {
+        const { data: rawSemanticHits, error: rpcError } = await supabase.rpc('hybrid_search_rrf', {
             p_query_embedding: queryVector,
             p_query_text: query,
-            p_match_threshold: 0.70,
+            p_match_threshold: 0.85,
             p_match_count: 3
         });
 
@@ -109,11 +118,26 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
             console.error('[ERROR] Semantic cache RPC failed:', rpcError.message);
         }
 
+        // Reject candidates where the current query specifies a gender but the cached
+        // entry is neutral or specifies a conflicting gender. This prevents e.g.
+        // "womens hoodie" from hitting a gender-neutral "hoodie" cache entry at 94.9%.
+        const currentGender = extractGender(query);
+        const semanticHits = rawSemanticHits?.filter((hit: { query_text: string }) => {
+            const cachedGender = extractGender(hit.query_text);
+            if (currentGender && !cachedGender) return false;
+            if (currentGender && cachedGender && currentGender !== cachedGender) return false;
+            return true;
+        }) ?? null;
+
         if (semanticHits && semanticHits.length > 0) {
-            const topHit = semanticHits[0] as { query_text: string; similarity: number };
+            const topHit = semanticHits[0] as { id: string; query_text: string; similarity: number };
             console.log(`[CACHE] Tier 2 semantic candidates: ${semanticHits.length} — top match: "${topHit.query_text}" (${(topHit.similarity * 100).toFixed(1)}%)`);
+            supabase.rpc('increment_cache_hit_count', { p_cache_id: topHit.id })
+                .then(({ error }) => { if (error) console.error('[CACHE] hit_count increment failed:', error.message); });
+        } else if (rawSemanticHits && rawSemanticHits.length > 0) {
+            console.log(`[CACHE] Tier 2 candidate rejected by gender filter — proceeding to API`);
         } else {
-            console.log('[CACHE] No semantic matches above 70% threshold — proceeding to API');
+            console.log('[CACHE] No semantic matches above 85% threshold — proceeding to API');
         }
 
         products = semanticHits?.[0]?.results as CleanProduct[] ?? [];
@@ -168,8 +192,8 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
         console.warn('[WARN] No products found for query:', query);
         return {
             products: [],
-            hasPreferences: false,
-            totalResults: 0
+            totalResults: 0,
+            source: productSource as 'exact_cache' | 'semantic_cache' | 'api' | null,
         };
     }
 
@@ -248,6 +272,7 @@ export async function searchProducts({ query, filters = {}, supabaseClient, coun
     // Return results with metadata
     return {
         products: finalResults,
-        totalResults: filteredData.length
-        };
+        totalResults: filteredData.length,
+        source: productSource as 'exact_cache' | 'semantic_cache' | 'api' | null,
+    };
 }

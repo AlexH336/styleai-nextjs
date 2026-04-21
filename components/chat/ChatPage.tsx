@@ -59,31 +59,7 @@ export default function ChatPage({ user, conversations, hasStylePreferences, has
   const isLoading = status === 'submitted' || status === 'streaming';
 
   useEffect(() => {
-    if (!activeChatId) {
-      setMessages([]);
-      return;
-    }
-    const fetchMessages = async () => {
-      const history = await getConversationHistory(activeChatId);
-        console.log('[HISTORY]', JSON.stringify(history.map(m => ({
-    role: m.role,
-    hasProducts: !!m.products,
-    productCount: m.products?.length ?? 0
-  })), null, 2));
-      const uiMessages: UIMessage[] = history.map(msg => ({
-        id: msg.id,
-        role: msg.role as 'user' | 'assistant',
-        parts: (msg.products && msg.products.length > 0
-          ? [
-              { type: 'text', text: msg.content },
-              { type: 'tool-searchProducts', toolCallId: `history-${msg.id}`, state: 'output-available', input: {}, output: { products: msg.products } }
-            ]
-          : [{ type: 'text', text: msg.content }]
-      ) as UIMessage['parts']
-      }));
-      setMessages(uiMessages);
-    };
-    fetchMessages();
+    if (!activeChatId) setMessages([]);
   }, [activeChatId, setMessages]);
 
   useEffect(() => {
@@ -109,8 +85,26 @@ export default function ChatPage({ user, conversations, hasStylePreferences, has
     setMessages([]);
   };
 
-  const handleSelectChat = (chatId: string) => {
+  const handleSelectChat = async (chatId: string) => {
     setActiveChatId(chatId);
+    const history = await getConversationHistory(chatId);
+    console.log('[HISTORY]', JSON.stringify(history.map(m => ({
+      role: m.role,
+      hasProducts: !!m.products,
+      productCount: m.products?.length ?? 0
+    })), null, 2));
+    const uiMessages: UIMessage[] = history.map(msg => ({
+      id: msg.id,
+      role: msg.role as 'user' | 'assistant',
+      parts: (msg.products && msg.products.length > 0
+        ? [
+            { type: 'text', text: msg.content },
+            { type: 'tool-searchProducts', toolCallId: `history-${msg.id}`, state: 'output-available', input: {}, output: { products: msg.products } }
+          ]
+        : [{ type: 'text', text: msg.content }]
+      ) as UIMessage['parts']
+    }));
+    setMessages(uiMessages);
   };
 
   const handleDeleteChat = async (chatId: string) => {

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "motion/react";
 import type { UIMessage } from "ai";
 import { type ChatMode } from "@/app/chat/actions";
 import MessageBubble from "./MessageBubble";
+import ThinkingIndicator from "./ThinkingIndicator";
 import ChatInput from "./ChatInput";
 import StylePicker from "./StylePicker";
 import { Sparkles, X } from "lucide-react";
@@ -145,6 +146,24 @@ export default function ChatWindow({ messages, onSendMessage, isLoading, showSty
                     hasInteractions={hasInteractions}
                   />
                 ))}
+              </AnimatePresence>
+
+              {/* Thinking indicator during server processing — before the first SSE event arrives */}
+              <AnimatePresence>
+                {isLoading && messages.length > 0 && messages.at(-1)?.role === 'user' && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="flex items-start gap-3 w-full"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-linear-to-br from-cyan-400 to-blue-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <Sparkles className="w-4 h-4 text-white" />
+                    </div>
+                    <ThinkingIndicator />
+                  </motion.div>
+                )}
               </AnimatePresence>
 
               {/* Scroll anchor */}

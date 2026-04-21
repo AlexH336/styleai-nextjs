@@ -42,10 +42,7 @@ export default function MessageBubble({ message, isLast, isLoading, conversation
 
   const showSkeletons = isLoading && isLast && products.length > 0;
 
-  const isToolThinking = isLoading && isLast && message.parts?.some(part =>{
-    const p = part as Record<string, unknown>;
-    return typeof p.type === 'string' && p.type.startsWith('tool-') && (p.state === 'input-streaming' || p.state === 'input-available')
-  })
+  const isToolThinking = isLoading && isLast && textContent === '';
 
   const handleCopy = () => {
     navigator.clipboard.writeText(textContent);
@@ -57,7 +54,6 @@ export default function MessageBubble({ message, isLast, isLoading, conversation
   if (!isAI) {
     return (
       <motion.div
-        layout
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
@@ -77,7 +73,6 @@ export default function MessageBubble({ message, isLast, isLoading, conversation
   /* ── AI MESSAGE — flat text block ─────────────────── */
   return (
     <motion.div
-      layout
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}

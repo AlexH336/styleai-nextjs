@@ -42,11 +42,10 @@ export interface Product {
     score?: number;
     title_embedding?: number[];
     scoreBreakdown?: {
-        color: number;
-        style: number;
-        budget: number;
+        lifestyle: number;
         rating: number;
         merchant: number;
+        title_embedding: number;
     };
 }
 

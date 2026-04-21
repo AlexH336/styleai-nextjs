@@ -23,6 +23,7 @@ export function createChatTools(userId: string, countryCode?: string) {
         query?: string;
         itemsSearched?: Array<{ query: string; maxPrice?: number; gender?: string }>;
         products: Record<string, unknown>[];
+        serpCallCount: number;
     }
     const productStore: StoredEntry[] = [];
 
@@ -77,7 +78,7 @@ export function createChatTools(userId: string, countryCode?: string) {
             );
             const topFive = scoredProducts.slice(0, 5);
 
-            productStore.push({ query, products: topFive as unknown as Record<string, unknown>[] });
+            productStore.push({ query, products: topFive as unknown as Record<string, unknown>[], serpCallCount: results.source === 'api' ? 1 : 0 });
 
             const clientProducts = topFive.map((p, index) => ({
                 rank: index + 1,
@@ -150,7 +151,8 @@ export function createChatTools(userId: string, countryCode?: string) {
             });
 
             // Store full objects — onFinish reads these for DB write
-            productStore.push({ itemsSearched: items, products: combinedProducts as unknown as Record<string, unknown>[] });
+            const serpCallCount = allResults.filter(r => r.source === 'api').length;
+            productStore.push({ itemsSearched: items, products: combinedProducts as unknown as Record<string, unknown>[], serpCallCount });
 
             // Lean objects for model — rank reflects category order (top → bottom → shoes → accessories)
             const clientProducts = combinedProducts.map((p, index) => {
