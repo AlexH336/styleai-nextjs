@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createClient } from '@/utils/supabase/server';
 import { searchProducts } from '@/lib/search/serp';
 import { scoreProducts } from '../scoring/score-products';
+import { extractGarmentDescription, GarmentDescription } from './vision';
 
 /**
  * Removes heavy internal fields (title_embedding, scoreBreakdown) from a product object
@@ -24,6 +25,14 @@ export function createChatTools(userId: string, countryCode?: string) {
         itemsSearched?: Array<{ query: string; maxPrice?: number; gender?: string }>;
         products: Record<string, unknown>[];
         serpCallCount: number;
+    }
+    function formatVisualDescription(description: GarmentDescription): string | null {
+        if (description.garment_type === 'unknown') return null;
+        const { garment_type, colours, style_category, key_attributes } = description;
+        const colourText = colours.length > 0 ? ` in ${colours.join(' and ')}` : '';
+        const styleText = style_category ? `, styled as ${style_category}` : '';
+        const attributesText = key_attributes.length > 0 ? `, featuring ${key_attributes.join(', ')}` : '';
+        return `${garment_type}${colourText}${styleText}${attributesText}`;
     }
     const productStore: StoredEntry[] = [];
 
@@ -77,13 +86,18 @@ export function createChatTools(userId: string, countryCode?: string) {
                 query
             );
             const topFive = scoredProducts.slice(0, 5);
-
+            const visionResults = await Promise.all(
+                topFive.map(p => extractGarmentDescription({ url: p.image as string }))
+            );
             productStore.push({ query, products: topFive as unknown as Record<string, unknown>[], serpCallCount: results.source === 'api' ? 1 : 0 });
-
-            const clientProducts = topFive.map((p, index) => ({
-                rank: index + 1,
-                ...stripInternalFields(p as unknown as Record<string, unknown>),
-            }));
+            const clientProducts = topFive.map((p, index) => {
+                const visual_description = formatVisualDescription(visionResults[index]);
+                return {
+                    rank: index + 1,
+                    ...stripInternalFields(p as unknown as Record<string, unknown>),
+                    ...(visual_description !== null ? { visual_description } : {}),
+                };
+            });
             console.log('[PIPELINE] Client products to AI:', clientProducts.length);
             return { success: true, products: clientProducts, count: clientProducts.length, query };
         }
@@ -154,11 +168,17 @@ export function createChatTools(userId: string, countryCode?: string) {
             const serpCallCount = allResults.filter(r => r.source === 'api').length;
             productStore.push({ itemsSearched: items, products: combinedProducts as unknown as Record<string, unknown>[], serpCallCount });
 
+            const outfitVisionResults = await Promise.all(
+                combinedProducts.map(p => extractGarmentDescription({ url: (p as unknown as Record<string, unknown>).image as string }))
+            );
+
             // Lean objects for model — rank reflects category order (top → bottom → shoes → accessories)
             const clientProducts = combinedProducts.map((p, index) => {
+                const visual_description = formatVisualDescription(outfitVisionResults[index]);
                 return {
                     rank: index + 1,
                     ...stripInternalFields(p as unknown as Record<string, unknown>),
+                    ...(visual_description !== null ? { visual_description } : {}),
                 };
             });
             return {

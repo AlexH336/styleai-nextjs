@@ -19,7 +19,7 @@ interface Product {
 
 interface UserPreferences {
     lifestyle_category?: string;
-    budget_range: 'budget' | 'moderate' | 'premium' | 'luxury';
+    budget_range?: 'budget' | 'moderate' | 'premium' | 'luxury';
     preferred_merchants?: string[];
     preference_embeddings?: number[][];
     learned_embedding?: number[];
@@ -88,11 +88,26 @@ export async function scoreProducts(
             }
         }
 
-        // Semantic scoring — query embedding → learned embedding → MAX preference vectors
+        // Semantic scoring — additive blend:
+        //   Primary: query similarity at full SEMANTIC_MATCH weight (always when query present)
+        //   Blend in learned_embedding at 25% when it exists
+        //   Cold-start only (no learned_embedding): blend preference_embeddings max at 20%
         if (product.title_embedding) {
             let semanticScore = 0;
+
             if (queryEmbedding) {
                 semanticScore = cosineSimilarity(product.title_embedding, queryEmbedding) * SCORING_WEIGHTS.SEMANTIC_MATCH;
+
+                if (userPrefs.learned_embedding) {
+                    semanticScore += cosineSimilarity(product.title_embedding, userPrefs.learned_embedding) * SCORING_WEIGHTS.SEMANTIC_MATCH * 0.25;
+                } else if (userPrefs.preference_embeddings?.length) {
+                    const maxPrefSimilarity = Math.max(
+                        ...userPrefs.preference_embeddings.map(pref =>
+                            cosineSimilarity(product.title_embedding!, pref)
+                        )
+                    );
+                    semanticScore += maxPrefSimilarity * SCORING_WEIGHTS.SEMANTIC_MATCH * 0.20;
+                }
             } else if (userPrefs.learned_embedding) {
                 semanticScore = cosineSimilarity(product.title_embedding, userPrefs.learned_embedding) * SCORING_WEIGHTS.SEMANTIC_MATCH;
             } else if (userPrefs.preference_embeddings?.length) {
@@ -103,6 +118,7 @@ export async function scoreProducts(
                 );
                 semanticScore = maxSimilarity * SCORING_WEIGHTS.SEMANTIC_MATCH;
             }
+
             score += semanticScore;
             scoreBreakdown.title_embedding += semanticScore;
         }
