@@ -32,6 +32,7 @@ export default function ChatPage({ user, conversations, hasStylePreferences, has
 
   const activeChatIdRef = useRef<string | null>(null);
   const selectedToolRef = useRef<ChatMode | null>(null);
+  const pendingImageRef = useRef<string | null>(null);
   useEffect(() => { activeChatIdRef.current = activeChatId; }, [activeChatId]);
   useEffect(() => { selectedToolRef.current = selectedTool; }, [selectedTool]);
 
@@ -39,11 +40,13 @@ export default function ChatPage({ user, conversations, hasStylePreferences, has
     body: () => ({
       conversationId: activeChatIdRef.current,
       mode: selectedToolRef.current ?? 'general_chat',
+      imageBase64: pendingImageRef.current,
     }),
     fetch: async (url: RequestInfo | URL, opts?: RequestInit) => {
       const response = await window.fetch(url, opts);
       const newId = response.headers.get('X-Conversation-Id');
       if (newId && !activeChatIdRef.current) setActiveChatId(newId);
+      pendingImageRef.current = null;
       return response;
     },
   }), []);
@@ -71,10 +74,13 @@ export default function ChatPage({ user, conversations, hasStylePreferences, has
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const handleSendMessage = (content: string, mode?: ChatMode) => {
+  const handleSendMessage = (content: string, mode?: ChatMode, imageDataUrl?: string) => {
     if (mode) {
       setSelectedTool(mode);
       selectedToolRef.current = mode;
+    }
+    if (imageDataUrl) {
+      pendingImageRef.current = imageDataUrl;
     }
     sendMessage({ text: content });
     setInput('');

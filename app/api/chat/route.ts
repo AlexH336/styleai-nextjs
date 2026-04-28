@@ -53,10 +53,36 @@ function stripHeavyFieldsFromMessages(messages: any[]): any[] {
     });
 }
 
+// Injects a base64 image part into the last user message of an already-converted
+// CoreMessage array so the vision model can see the uploaded image alongside the text.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function injectImageIntoLastUserMessage(messages: any[], imageDataUrl: string): any[] {
+    const mimeType = imageDataUrl.match(/^data:([^;]+);/)?.[1] ?? 'image/jpeg';
+    const base64 = imageDataUrl.replace(/^data:[^;]+;base64,/, '');
+
+    let lastUserIdx = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') { lastUserIdx = i; break; }
+    }
+    if (lastUserIdx === -1) return messages;
+
+    const msg = messages[lastUserIdx];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const existingContent: any[] = typeof msg.content === 'string'
+        ? [{ type: 'text' as const, text: msg.content }]
+        : [...msg.content];
+
+    return [
+        ...messages.slice(0, lastUserIdx),
+        { ...msg, content: [...existingContent, { type: 'image' as const, image: base64, mimeType }] },
+        ...messages.slice(lastUserIdx + 1),
+    ];
+}
+
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
-    const { messages, conversationId, mode } = await request.json();
+    const { messages, conversationId, mode, imageBase64 } = await request.json();
     console.log('[INFO] POST /api/chat received | conversationId:', conversationId, '| mode:', mode);
 
     const lastPart = messages.at(-1)?.parts?.find((p: {type: string}) => p.type === 'text');
@@ -180,9 +206,14 @@ If the user asks about anything unrelated to fashion or clothing, politely decli
         // now try doing the AI response with tools
         console.log('[INFO] Generating response...');
         try {
+            const convertedMessages = await convertToModelMessages(stripHeavyFieldsFromMessages(messages));
+            const finalMessages = imageBase64
+                ? injectImageIntoLastUserMessage(convertedMessages, imageBase64)
+                : convertedMessages;
+
             const result = await streamText({
                 model: openai("gpt-5.4-mini"),
-                messages: await convertToModelMessages(stripHeavyFieldsFromMessages(messages)),
+                messages: finalMessages,
                 tools: { searchProducts, generateOutfit },
                 prepareStep: ({ stepNumber }) => {
                     if (stepNumber === 0) {

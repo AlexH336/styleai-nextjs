@@ -86,9 +86,15 @@ export function createChatTools(userId: string, countryCode?: string) {
                 query
             );
             const topFive = scoredProducts.slice(0, 5);
+            console.log('[VISION] Analysing', topFive.length, 'product images...');
             const visionResults = await Promise.all(
                 topFive.map(p => extractGarmentDescription({ url: p.image as string }))
             );
+            console.log('[VISION] Analysis complete:');
+            visionResults.forEach((v, i) => {
+                const desc = formatVisualDescription(v) ?? 'unknown (fallback)';
+                console.log(`  [${i + 1}] "${topFive[i].title}" → ${desc}`);
+            });
             productStore.push({ query, products: topFive as unknown as Record<string, unknown>[], serpCallCount: results.source === 'api' ? 1 : 0 });
             const clientProducts = topFive.map((p, index) => {
                 const visual_description = formatVisualDescription(visionResults[index]);
@@ -98,6 +104,7 @@ export function createChatTools(userId: string, countryCode?: string) {
                     ...(visual_description !== null ? { visual_description } : {}),
                 };
             });
+            console.log('[VISION] Enrichment complete → handing off to main model');
             console.log('[PIPELINE] Client products to AI:', clientProducts.length);
             return { success: true, products: clientProducts, count: clientProducts.length, query };
         }
@@ -168,9 +175,17 @@ export function createChatTools(userId: string, countryCode?: string) {
             const serpCallCount = allResults.filter(r => r.source === 'api').length;
             productStore.push({ itemsSearched: items, products: combinedProducts as unknown as Record<string, unknown>[], serpCallCount });
 
+            console.log('[VISION] Analysing', combinedProducts.length, 'outfit item images...');
             const outfitVisionResults = await Promise.all(
                 combinedProducts.map(p => extractGarmentDescription({ url: (p as unknown as Record<string, unknown>).image as string }))
             );
+            console.log('[VISION] Analysis complete:');
+            outfitVisionResults.forEach((v, i) => {
+                const desc = formatVisualDescription(v) ?? 'unknown (fallback)';
+                const title = (combinedProducts[i] as unknown as Record<string, unknown>).title as string;
+                console.log(`  [${i + 1}] "${title}" → ${desc}`);
+            });
+            console.log('[VISION] Enrichment complete → handing off to main model');
 
             // Lean objects for model — rank reflects category order (top → bottom → shoes → accessories)
             const clientProducts = combinedProducts.map((p, index) => {
